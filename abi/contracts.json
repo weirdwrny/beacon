@@ -1,0 +1,92 @@
+[
+  {
+    "name": "ISponsor",
+    "selector_willPay": "0x1e0cf379",
+    "humanReadable": [
+      "function willPay((uint256 chainId, address sender, uint64 nonce, uint64 gasLimit, uint256 maxFeePerGas, uint256 effectivePriorityFeePerGas, (address to, uint256 value, bytes data)[] calls, bytes payerData) ctx) returns (bool)",
+      "function registry() view returns (address)",
+      "function lockedBalance() view returns (uint256)"
+    ],
+    "faucetSponsor": [
+      "function allowanceOf(address user) view returns (uint256 remainingWei, uint256 periodId)",
+      "function currentPeriod() view returns (uint256)",
+      "function periodSeconds() view returns (uint256)",
+      "function lockedBalance() view returns (uint256)",
+      "function registry() view returns (address)"
+    ],
+    "targetedSponsor": [
+      "function sponsoredTarget(address account) view returns (address)",
+      "function lockedBalance() view returns (uint256)",
+      "function registry() view returns (address)"
+    ],
+    "sponsorRegistry": [
+      "function lockedBalanceOf(address sponsor) view returns (uint256)",
+      "function withdrawalOf(address sponsor) view returns (uint256 amount, uint256 readyBlock)",
+      "function paused() view returns (bool)",
+      "function lockFor(address sponsor) payable"
+    ],
+    "referenceApp": [
+      "function run(uint256 input) returns (uint256)",
+      "function ping() returns (bool)"
+    ]
+  },
+  {
+    "name": "ChallengeSponsor",
+    "selector_willPay": "0x1e0cf379",
+    "decisions": [
+      "Approved",
+      "Paused",
+      "WrongChain",
+      "SenderMismatch",
+      "NotSingleCall",
+      "WrongTarget",
+      "NonZeroValue",
+      "WrongSelector",
+      "GasLimitTooHigh",
+      "InsufficientBudget"
+    ],
+    "humanReadable": [
+      "constructor(address registry_, address allowedTarget_, bytes4 allowedSelector_, uint64 maxGasLimitPerTx_, address operator_)",
+      "receive() payable",
+      "function allowedSelector() view returns (bytes4)",
+      "function allowedTarget() view returns (address)",
+      "function checkPayment((uint256 chainId, address sender, uint64 nonce, uint64 gasLimit, uint256 maxFeePerGas, uint256 effectivePriorityFeePerGas, (address to, uint256 value, bytes data)[] calls, bytes payerData) ctx) view returns (uint8 decision, uint256 reserveWei, uint256 remainingWei)",
+      "function claimVaultExit()",
+      "function fundAndLock() payable",
+      "function grantInitialBudget(address[] accounts, uint256 amountWei)",
+      "function granted(address) view returns (bool)",
+      "function lockedBalance() view returns (uint256)",
+      "function maxGasLimitPerTx() view returns (uint64)",
+      "function operator() view returns (address)",
+      "function owner() view returns (address)",
+      "function paused() view returns (bool)",
+      "function registry() view returns (address)",
+      "function remainingBudgetWei(address) view returns (uint256)",
+      "function requestVaultExit()",
+      "function revokeBudget(address[] accounts)",
+      "function setOperator(address operator_)",
+      "function setPaused(bool paused_)",
+      "function setVaultMaxGasPrice(uint256 priceWei)",
+      "function sweep(address to)",
+      "function topUp(bytes32 batchId, address[] accounts, uint256 addWei)",
+      "function topUpApplied(bytes32) view returns (bool)",
+      "function transferOwnership(address newOwner)",
+      "function vaultStatus() view returns (uint256 lockedWei, uint256 maxGasPriceWei, uint256 pendingExitWei, uint256 exitReadyBlock)",
+      "function willPay((uint256 chainId, address sender, uint64 nonce, uint64 gasLimit, uint256 maxFeePerGas, uint256 effectivePriorityFeePerGas, (address to, uint256 value, bytes data)[] calls, bytes payerData) ctx) returns (bool)",
+      "event BudgetGranted(address indexed account, uint256 amountWei)",
+      "event BudgetRevoked(address indexed account, uint256 forfeitedWei)",
+      "event BudgetToppedUp(bytes32 indexed batchId, address indexed account, uint256 addedWei, uint256 remainingWei)",
+      "event GrantSkipped(address indexed account, uint256 remainingWei)",
+      "event OperatorSet(address indexed operator)",
+      "event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)",
+      "event PausedSet(bool paused)",
+      "event QuotaReserved(address indexed sender, uint64 indexed nonce, uint256 reservedWei, uint256 remainingWei)",
+      "event TopUpBatchSkipped(bytes32 indexed batchId)",
+      "error InvalidConfig()",
+      "error NotOperator()",
+      "error NotOwner()",
+      "error TransferFailed()",
+      "error ZeroAddress()"
+    ]
+  }
+]

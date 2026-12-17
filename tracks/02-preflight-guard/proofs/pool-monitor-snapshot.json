@@ -1,0 +1,119 @@
+{
+  "beaconModule": "SponsorPoolMonitor",
+  "readOnly": true,
+  "snapshot": {
+    "capturedAt": "2026-12-16T18:04:14.896Z",
+    "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "blockNumber": "34799146",
+    "blockTag": "0x212fe2a",
+    "reservePerCallWei": "1500000000000000",
+    "reservePerCallPros": "0.0015",
+    "vault": {
+      "paused": false,
+      "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "allowedSelector": "0xa444f5e9",
+      "maxGasLimitPerTx": "300000",
+      "lockedWei": "409989141441000000000",
+      "lockedPros": "409.989141441",
+      "maxGasPriceWei": "20000000000",
+      "maxGasPriceGwei": "20.0",
+      "pendingExitWei": "0",
+      "pendingExitPros": "0.0",
+      "exitReadyBlock": "0",
+      "estimatedWaterLevelWei": "400000000000000000000",
+      "estimatedWaterLevelPros": "400.0",
+      "headroomAboveWaterLevelWei": "9989141441000000000",
+      "headroomAboveWaterLevelPros": "9.989141441"
+    },
+    "accounts": [
+      {
+        "slot": "A",
+        "label": "Account A",
+        "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "blockNumber": "34799146",
+        "blockTag": "0x212fe2a",
+        "granted": false,
+        "remainingBudgetWei": "0",
+        "remainingBudgetPros": "0.0",
+        "callsAffordable": "0",
+        "status": "NOT_GRANTED"
+      },
+      {
+        "slot": "B",
+        "label": "Account B",
+        "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+        "blockNumber": "34799146",
+        "blockTag": "0x212fe2a",
+        "granted": false,
+        "remainingBudgetWei": "0",
+        "remainingBudgetPros": "0.0",
+        "callsAffordable": "0",
+        "status": "NOT_GRANTED"
+      },
+      {
+        "slot": "C",
+        "label": "Account C",
+        "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "blockNumber": "34799146",
+        "blockTag": "0x212fe2a",
+        "granted": false,
+        "remainingBudgetWei": "0",
+        "remainingBudgetPros": "0.0",
+        "callsAffordable": "0",
+        "status": "UNGRANTED_CONTROL"
+      }
+    ],
+    "warnings": [
+      {
+        "severity": "WARNING",
+        "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
+        "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "message": "Vault locked balance (409.989141 PROS) has thin headroom (9.989141 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "details": {
+          "lockedWei": "409989141441000000000",
+          "estimatedWaterLevelWei": "400000000000000000000",
+          "headroomWei": "9989141441000000000"
+        }
+      },
+      {
+        "severity": "WARNING",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "message": "Account A (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40) has not been granted a ChallengeSponsor budget yet (remainingBudgetWei = 0).",
+        "details": {
+          "slot": "A",
+          "remainingBudgetWei": "0"
+        }
+      },
+      {
+        "severity": "WARNING",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+        "message": "Account B (0x53669548183cBbAec90c1359eCd57fB656EBc80B) has not been granted a ChallengeSponsor budget yet (remainingBudgetWei = 0).",
+        "details": {
+          "slot": "B",
+          "remainingBudgetWei": "0"
+        }
+      },
+      {
+        "severity": "INFO",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "message": "Account C (0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1) has no ChallengeSponsor grant (expected for Account C zero-quota control).",
+        "details": {
+          "slot": "C",
+          "remainingBudgetWei": "0"
+        }
+      }
+    ],
+    "summary": {
+      "monitoredAccounts": 3,
+      "grantedAccounts": 0,
+      "totalRemainingBudgetWei": "0",
+      "totalRemainingBudgetPros": "0.0",
+      "criticalWarnings": 0,
+      "warningsCount": 3,
+      "infoCount": 1
+    }
+  }
+}

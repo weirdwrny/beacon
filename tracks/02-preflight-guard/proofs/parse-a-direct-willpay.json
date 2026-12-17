@@ -1,0 +1,59 @@
+{
+  "beaconModule": "DiagnosticReceiptParser",
+  "readOnly": true,
+  "report": {
+    "found": true,
+    "txHash": "0x639ae183dc91bdfcb3e86097f44a9c5546b756abb804f4e1091a35b492f575a5",
+    "summary": {
+      "txHash": "0x639ae183dc91bdfcb3e86097f44a9c5546b756abb804f4e1091a35b492f575a5",
+      "explorerUrl": "https://atlantic.pharosscan.xyz/tx/0x639ae183dc91bdfcb3e86097f44a9c5546b756abb804f4e1091a35b492f575a5",
+      "blockNumber": "34889006",
+      "transactionIndex": 0,
+      "txType": "0x2",
+      "isSponsored": false,
+      "status": "SUCCESS",
+      "statusRaw": 1,
+      "sender": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+      "to": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "payer": null
+    },
+    "whoPaid": {
+      "party": "SENDER",
+      "label": "Sender (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40)",
+      "verifiedByBalanceDelta": true,
+      "senderBalanceDeltaWei": "-29950000000000",
+      "senderBalanceDeltaPros": "-0.00002995",
+      "senderDeltaSource": "adjacent_block_state",
+      "txValueWei": "0",
+      "txValuePros": "0.0"
+    },
+    "gasAndFees": {
+      "gasLimit": "120000",
+      "gasUsed": "29950",
+      "gasUsedPercent": 24.95,
+      "effectiveGasPriceWei": "1000000000",
+      "effectiveGasPriceGwei": "1.0",
+      "maxFeePerGasWei": "10000000000",
+      "maxFeePerGasGwei": "10.0",
+      "actualGasFeeWei": "29950000000000",
+      "actualGasFeePros": "0.00002995",
+      "upfrontBudgetWei": "1200000000000000",
+      "upfrontBudgetPros": "0.0012",
+      "outOfGasLikely": false
+    },
+    "quota": {
+      "sponsorApproved": null,
+      "sponsorDecisionSource": null,
+      "reservedWei": null,
+      "reservedPros": null,
+      "remainingWei": null,
+      "remainingPros": null,
+      "quotaOverheadWei": null,
+      "quotaOverheadPros": null,
+      "quotaBurnedOnRevert": false,
+      "decodedLogs": []
+    },
+    "failure": null,
+    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+  }
+}

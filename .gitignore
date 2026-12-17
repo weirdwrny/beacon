@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.secrets/
+reports/
+*.pem
+*.key
+*.keystore
+keystore*.json
+.DS_Store
+out/
+cache/

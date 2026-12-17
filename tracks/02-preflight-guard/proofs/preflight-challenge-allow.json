@@ -1,0 +1,110 @@
+{
+  "beaconModule": "PreflightGuard",
+  "readOnly": true,
+  "request": {
+    "slot": "A",
+    "sender": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+    "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+    "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+    "callSummary": "ReferenceApp.run(1)",
+    "value": "0",
+    "payerData": "0x"
+  },
+  "verdict": {
+    "allowed": true,
+    "approved": true,
+    "stage": "COMPLETE",
+    "reasonCode": "ALLOWED",
+    "reason": "All preflight checks passed: sponsor willPay (0x1e0cf379) approved and target simulation succeeded (upfront reserve 0.000534 PROS).",
+    "remediation": null,
+    "savedQuotaBurn": false,
+    "checks": {
+      "senderActivated": true,
+      "payerIsContract": true,
+      "registryAdmission": true,
+      "gasSizing": true,
+      "willPay": true,
+      "targetSimulation": true
+    },
+    "registry": {
+      "sponsorRegistry": "0x6971878D08a820dCd2ac83a879752788aDE4F6C5",
+      "lockedBalanceWei": "409988421987000000000",
+      "lockedBalancePros": "409.988421987",
+      "minPoolWatermarkWei": "500000000000000000",
+      "maxGasPriceWei": "20000000000",
+      "maxGasPriceGwei": "20.0",
+      "pendingExitWei": "0",
+      "pendingExitPros": "0.0",
+      "exitReadyBlock": "0"
+    },
+    "gasPlan": {
+      "estimatedGas": "44564",
+      "estimationError": null,
+      "gasLimit": "53477",
+      "bufferPercent": 20,
+      "maxFeePerGas": "10000000000",
+      "maxPriorityFeePerGas": "0",
+      "baseFeePerGas": "1000000000",
+      "networkGasPrice": "10000000000",
+      "upfrontReserveWei": "534770000000000",
+      "upfrontReservePros": "0.00053477",
+      "estimateGasCeiling": "300000"
+    },
+    "willPay": {
+      "selector": "0x1e0cf379",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "sender": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+      "callMode": "priced",
+      "approved": true,
+      "reverted": false,
+      "malformedReturn": false,
+      "rawReturn": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "revert": null,
+      "challengeCheck": {
+        "decisionIndex": 0,
+        "decision": "Approved",
+        "approved": true,
+        "reserveWei": "534770000000000",
+        "reservePros": "0.00053477",
+        "remainingWei": "20000000000000000",
+        "remainingPros": "0.02"
+      },
+      "paymentContext": {
+        "chainId": "688689",
+        "sender": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "nonce": "0",
+        "gasLimit": "53477",
+        "maxFeePerGas": "10000000000",
+        "effectivePriorityFeePerGas": "0",
+        "calls": [
+          {
+            "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+            "value": "0",
+            "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+          }
+        ],
+        "payerData": "0x"
+      }
+    },
+    "simulation": {
+      "succeeded": true,
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "revert": null
+    },
+    "revert": null,
+    "txFields": {
+      "chainId": "688689",
+      "nonce": "0",
+      "maxPriorityFeePerGas": "0",
+      "maxFeePerGas": "10000000000",
+      "gasLimit": "53477",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "value": "0",
+      "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "payerData": "0x",
+      "accessList": []
+    }
+  }
+}

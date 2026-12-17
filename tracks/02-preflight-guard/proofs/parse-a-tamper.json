@@ -1,0 +1,73 @@
+{
+  "beaconModule": "DiagnosticReceiptParser",
+  "readOnly": true,
+  "report": {
+    "found": true,
+    "txHash": "0xc6eaac2dce29b9e2bc49ab3ed7a240a9764e6501bf9c5ae00ce23eddbc22ab98",
+    "summary": {
+      "txHash": "0xc6eaac2dce29b9e2bc49ab3ed7a240a9764e6501bf9c5ae00ce23eddbc22ab98",
+      "explorerUrl": "https://atlantic.pharosscan.xyz/tx/0xc6eaac2dce29b9e2bc49ab3ed7a240a9764e6501bf9c5ae00ce23eddbc22ab98",
+      "blockNumber": "34886093",
+      "transactionIndex": 0,
+      "txType": "0x53",
+      "isSponsored": true,
+      "status": "REVERTED",
+      "statusRaw": 0,
+      "sender": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B"
+    },
+    "whoPaid": {
+      "party": "SENDER",
+      "label": "Sender (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40)",
+      "verifiedByBalanceDelta": true,
+      "senderBalanceDeltaWei": "-27399000000000",
+      "senderBalanceDeltaPros": "-0.000027399",
+      "senderDeltaSource": "adjacent_block_state",
+      "txValueWei": "1",
+      "txValuePros": "0.000000000000000001"
+    },
+    "gasAndFees": {
+      "gasLimit": "150000",
+      "gasUsed": "27399",
+      "gasUsedPercent": 18.26,
+      "effectiveGasPriceWei": "1000000000",
+      "effectiveGasPriceGwei": "1.0",
+      "maxFeePerGasWei": "10000000000",
+      "maxFeePerGasGwei": "10.0",
+      "actualGasFeeWei": "27399000000000",
+      "actualGasFeePros": "0.000027399",
+      "upfrontBudgetWei": "1500000000000000",
+      "upfrontBudgetPros": "0.0015",
+      "outOfGasLikely": false
+    },
+    "quota": {
+      "sponsorApproved": false,
+      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "reservedWei": null,
+      "reservedPros": null,
+      "remainingWei": null,
+      "remainingPros": null,
+      "quotaOverheadWei": null,
+      "quotaOverheadPros": null,
+      "quotaBurnedOnRevert": false,
+      "decodedLogs": []
+    },
+    "failure": {
+      "category": "SPONSOR_DECLINED_POLICY",
+      "sponsorApproved": false,
+      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "policyDeclineReason": "NonZeroValue",
+      "challengeReplayDecision": {
+        "blockNumber": "34886092",
+        "decisionIndex": 6,
+        "decision": "NonZeroValue",
+        "reserveWei": "0",
+        "remainingWei": "20000000000000000"
+      },
+      "revert": null,
+      "explanation": "Sponsor declined in willPay (0x1e0cf379); willPay state rolled back and target did not run. ChallengeSponsor policy reason: NonZeroValue (ChallengeSponsor requires zero native value (msg.value == 0).). Sender paid 0.000027 PROS up to the decline and consumed nonce."
+    },
+    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+  }
+}

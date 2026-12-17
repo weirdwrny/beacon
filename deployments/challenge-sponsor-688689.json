@@ -1,0 +1,45 @@
+{
+  "chainId": 688689,
+  "challengeSponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "owner": "0x281bB93bCC7D529d792aC557F4FE3f36813F2dD7",
+  "operator": "0x281bB93bCC7D529d792aC557F4FE3f36813F2dD7",
+  "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+  "allowedSelector": "0xa444f5e9",
+  "maxGasLimitPerTx": "300000",
+  "paused": false,
+  "vaultLockedPros": "410.0",
+  "vaultMaxGasPriceGwei": "20.0",
+  "vaultPendingExitPros": "0.0",
+  "pilotAccounts": [
+    "0x15F9EE19fd0F3aBD810A67D756EEe494989cB092",
+    "0x20225d6fF72BD6d2759A88eAC365CEC1eaC9C4E4"
+  ],
+  "steps": [
+    {
+      "step": "deploy",
+      "txHash": "0xb434386f08d4922f782c97e7bac4c8f535430d3e28ff0d9acd4fd5492d9612e6",
+      "block": 34256218
+    },
+    {
+      "step": "setVaultMaxGasPrice",
+      "txHash": "0xe3de9599bad47681168017230f658ce59d87a9b20293878dceddd1c67804a943",
+      "block": 34256222
+    },
+    {
+      "step": "fundAndLock",
+      "txHash": "0xbf1c49c7820b2856b8e513c2e34f02a05f59dd145681c6172b43f3daa325156f",
+      "block": 34256231
+    },
+    {
+      "step": "grantInitialBudget(pilot)",
+      "txHash": "0xb095d73546cd4225902fd9873437de3ee5a73e80ad926a57e20ec531cafa129b",
+      "block": 34256235
+    },
+    {
+      "step": "setPaused(false)",
+      "txHash": "0xb3946017ef27e1d94fe4b8010652f87f0e96761cfc77c7d4d7411e6e626b528f",
+      "block": 34256239
+    }
+  ],
+  "recordedAt": "2026-12-09T14:06:12.959Z"
+}

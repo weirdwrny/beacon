@@ -1,0 +1,70 @@
+{
+  "beaconModule": "DiagnosticReceiptParser",
+  "readOnly": true,
+  "report": {
+    "found": true,
+    "txHash": "0x3131ceb47edff52e32ce2ab3865ca0f9c8f1e73187d78714bdbe5e5bc71293a5",
+    "summary": {
+      "txHash": "0x3131ceb47edff52e32ce2ab3865ca0f9c8f1e73187d78714bdbe5e5bc71293a5",
+      "explorerUrl": "https://atlantic.pharosscan.xyz/tx/0x3131ceb47edff52e32ce2ab3865ca0f9c8f1e73187d78714bdbe5e5bc71293a5",
+      "blockNumber": "34886277",
+      "transactionIndex": 0,
+      "txType": "0x53",
+      "isSponsored": true,
+      "status": "SUCCESS",
+      "statusRaw": 1,
+      "sender": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B"
+    },
+    "whoPaid": {
+      "party": "PAYER",
+      "label": "Payer (0xfa219F1493D5ee63cEbC266327E40F0A299D431B) via SponsorRegistry",
+      "verifiedByBalanceDelta": true,
+      "senderBalanceDeltaWei": "0",
+      "senderBalanceDeltaPros": "0.0",
+      "senderDeltaSource": "adjacent_block_state",
+      "txValueWei": "0",
+      "txValuePros": "0.0"
+    },
+    "gasAndFees": {
+      "gasLimit": "53477",
+      "gasUsed": "34266",
+      "gasUsedPercent": 64.07,
+      "effectiveGasPriceWei": "1000000000",
+      "effectiveGasPriceGwei": "1.0",
+      "maxFeePerGasWei": "10000000000",
+      "maxFeePerGasGwei": "10.0",
+      "actualGasFeeWei": "34266000000000",
+      "actualGasFeePros": "0.000034266",
+      "upfrontBudgetWei": "534770000000000",
+      "upfrontBudgetPros": "0.00053477",
+      "outOfGasLikely": false
+    },
+    "quota": {
+      "sponsorApproved": true,
+      "sponsorDecisionSource": "successful_0x53_receipt",
+      "reservedWei": "534770000000000",
+      "reservedPros": "0.00053477",
+      "remainingWei": "9465230000000000",
+      "remainingPros": "0.00946523",
+      "quotaOverheadWei": "500504000000000",
+      "quotaOverheadPros": "0.000500504",
+      "quotaBurnedOnRevert": false,
+      "decodedLogs": [
+        {
+          "kind": "CHALLENGE_QUOTA_RESERVED",
+          "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+          "sender": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+          "nonce": "0",
+          "reservedWei": "534770000000000",
+          "reservedPros": "0.00053477",
+          "remainingWei": "9465230000000000",
+          "remainingPros": "0.00946523"
+        }
+      ]
+    },
+    "failure": null,
+    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+  }
+}

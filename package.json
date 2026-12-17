@@ -1,0 +1,35 @@
+{
+  "name": "pharos-sponsored-tx-challenge-starter-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Starter kit for the Pharos Atlantic Sponsored Transaction Quota Protection Challenge",
+  "type": "module",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "bin": {
+    "pharos-lab": "./scripts/lab.mjs"
+  },
+  "scripts": {
+    "selfcheck": "node scripts/lab.mjs selfcheck",
+    "preflight": "node scripts/lab.mjs preflight",
+    "activate": "node scripts/lab.mjs activate",
+    "warmup": "node scripts/lab.mjs warmup",
+    "probe": "node scripts/lab.mjs probe",
+    "send": "node scripts/lab.mjs send",
+    "inspect": "node scripts/lab.mjs inspect",
+    "proof:pack": "node scripts/lab.mjs proof-pack",
+    "challenge:01": "node challenges/01-identity-and-call-isolation.mjs",
+    "challenge:02": "node challenges/02-revert-and-ledger-forensics.mjs",
+    "challenge:03": "node challenges/03-bonus-concurrency-race.mjs",
+    "beacon:test": "node --test tracks/02-preflight-guard/test/beacon.test.mjs",
+    "beacon:preflight": "node tracks/02-preflight-guard/beacon/cli.mjs preflight",
+    "beacon:parse": "node tracks/02-preflight-guard/beacon/cli.mjs parse",
+    "beacon:monitor": "node tracks/02-preflight-guard/beacon/cli.mjs monitor",
+    "beacon:diff": "node tracks/02-preflight-guard/beacon/cli.mjs diff",
+    "test:contracts": "forge test"
+  },
+  "dependencies": {
+    "ethers": "6.17.0"
+  }
+}

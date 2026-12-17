@@ -1,0 +1,303 @@
+{
+  "beaconModule": "SponsorPoolMonitor",
+  "mode": "diff",
+  "readOnly": true,
+  "before": {
+    "capturedAt": "2026-12-17T22:58:47.304Z",
+    "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "blockNumber": "34873605",
+    "blockTag": "0x2142105",
+    "reservePerCallWei": "1500000000000000",
+    "reservePerCallPros": "0.0015",
+    "vault": {
+      "paused": false,
+      "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "allowedSelector": "0xa444f5e9",
+      "maxGasLimitPerTx": "300000",
+      "lockedWei": "409988421987000000000",
+      "lockedPros": "409.988421987",
+      "maxGasPriceWei": "20000000000",
+      "maxGasPriceGwei": "20.0",
+      "pendingExitWei": "0",
+      "pendingExitPros": "0.0",
+      "exitReadyBlock": "0",
+      "estimatedWaterLevelWei": "400000000000000000000",
+      "estimatedWaterLevelPros": "400.0",
+      "headroomAboveWaterLevelWei": "9988421987000000000",
+      "headroomAboveWaterLevelPros": "9.988421987"
+    },
+    "accounts": [
+      {
+        "slot": "A",
+        "label": "Account A",
+        "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "blockNumber": "34873605",
+        "blockTag": "0x2142105",
+        "granted": true,
+        "remainingBudgetWei": "20000000000000000",
+        "remainingBudgetPros": "0.02",
+        "callsAffordable": "13",
+        "status": "HEALTHY"
+      },
+      {
+        "slot": "B",
+        "label": "Account B",
+        "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+        "blockNumber": "34873605",
+        "blockTag": "0x2142105",
+        "granted": true,
+        "remainingBudgetWei": "10000000000000000",
+        "remainingBudgetPros": "0.01",
+        "callsAffordable": "6",
+        "status": "HEALTHY"
+      },
+      {
+        "slot": "C",
+        "label": "Account C",
+        "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "blockNumber": "34873605",
+        "blockTag": "0x2142105",
+        "granted": false,
+        "remainingBudgetWei": "0",
+        "remainingBudgetPros": "0.0",
+        "callsAffordable": "0",
+        "status": "UNGRANTED_CONTROL"
+      }
+    ],
+    "warnings": [
+      {
+        "severity": "WARNING",
+        "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
+        "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "message": "Vault locked balance (409.988421 PROS) has thin headroom (9.988421 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "details": {
+          "lockedWei": "409988421987000000000",
+          "estimatedWaterLevelWei": "400000000000000000000",
+          "headroomWei": "9988421987000000000"
+        }
+      },
+      {
+        "severity": "INFO",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "message": "Account C (0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1) has no ChallengeSponsor grant (expected for Account C zero-quota control).",
+        "details": {
+          "slot": "C",
+          "remainingBudgetWei": "0"
+        }
+      }
+    ],
+    "summary": {
+      "monitoredAccounts": 3,
+      "grantedAccounts": 2,
+      "totalRemainingBudgetWei": "30000000000000000",
+      "totalRemainingBudgetPros": "0.03",
+      "criticalWarnings": 0,
+      "warningsCount": 1,
+      "infoCount": 1
+    }
+  },
+  "after": {
+    "capturedAt": "2026-12-17T22:58:41.412Z",
+    "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "blockNumber": "34890769",
+    "blockTag": "0x2146411",
+    "reservePerCallWei": "1500000000000000",
+    "reservePerCallPros": "0.0015",
+    "vault": {
+      "paused": false,
+      "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "allowedSelector": "0xa444f5e9",
+      "maxGasLimitPerTx": "300000",
+      "lockedWei": "409988284989000000000",
+      "lockedPros": "409.988284989",
+      "maxGasPriceWei": "20000000000",
+      "maxGasPriceGwei": "20.0",
+      "pendingExitWei": "0",
+      "pendingExitPros": "0.0",
+      "exitReadyBlock": "0",
+      "estimatedWaterLevelWei": "400000000000000000000",
+      "estimatedWaterLevelPros": "400.0",
+      "headroomAboveWaterLevelWei": "9988284989000000000",
+      "headroomAboveWaterLevelPros": "9.988284989"
+    },
+    "accounts": [
+      {
+        "slot": "A",
+        "label": "Account A",
+        "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "blockNumber": "34890769",
+        "blockTag": "0x2146411",
+        "granted": true,
+        "remainingBudgetWei": "18500000000000000",
+        "remainingBudgetPros": "0.0185",
+        "callsAffordable": "12",
+        "status": "HEALTHY"
+      },
+      {
+        "slot": "B",
+        "label": "Account B",
+        "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+        "blockNumber": "34890769",
+        "blockTag": "0x2146411",
+        "granted": true,
+        "remainingBudgetWei": "9465230000000000",
+        "remainingBudgetPros": "0.00946523",
+        "callsAffordable": "6",
+        "status": "HEALTHY"
+      },
+      {
+        "slot": "C",
+        "label": "Account C",
+        "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "blockNumber": "34890769",
+        "blockTag": "0x2146411",
+        "granted": false,
+        "remainingBudgetWei": "0",
+        "remainingBudgetPros": "0.0",
+        "callsAffordable": "0",
+        "status": "UNGRANTED_CONTROL"
+      }
+    ],
+    "warnings": [
+      {
+        "severity": "WARNING",
+        "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
+        "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "message": "Vault locked balance (409.988284 PROS) has thin headroom (9.988284 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "details": {
+          "lockedWei": "409988284989000000000",
+          "estimatedWaterLevelWei": "400000000000000000000",
+          "headroomWei": "9988284989000000000"
+        }
+      },
+      {
+        "severity": "INFO",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "message": "Account C (0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1) has no ChallengeSponsor grant (expected for Account C zero-quota control).",
+        "details": {
+          "slot": "C",
+          "remainingBudgetWei": "0"
+        }
+      }
+    ],
+    "summary": {
+      "monitoredAccounts": 3,
+      "grantedAccounts": 2,
+      "totalRemainingBudgetWei": "27965230000000000",
+      "totalRemainingBudgetPros": "0.02796523",
+      "criticalWarnings": 0,
+      "warningsCount": 1,
+      "infoCount": 1
+    }
+  },
+  "diff": {
+    "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "beforeBlock": "34873605",
+    "beforeBlockTag": "0x2142105",
+    "afterBlock": "34890769",
+    "afterBlockTag": "0x2146411",
+    "blockSpan": "17164",
+    "vaultDelta": {
+      "beforeLockedWei": "409988421987000000000",
+      "beforeLockedPros": "409.988421987",
+      "afterLockedWei": "409988284989000000000",
+      "afterLockedPros": "409.988284989",
+      "lockedDeltaWei": "-136998000000000",
+      "lockedDeltaPros": "-0.000136998",
+      "pausedBefore": false,
+      "pausedAfter": false,
+      "pendingExitAfterWei": "0"
+    },
+    "accountDiffs": [
+      {
+        "slot": "A",
+        "label": "Account A",
+        "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
+        "grantedBefore": true,
+        "grantedAfter": true,
+        "beforeWei": "20000000000000000",
+        "beforePros": "0.02",
+        "afterWei": "18500000000000000",
+        "afterPros": "0.0185",
+        "deltaWei": "-1500000000000000",
+        "deltaPros": "-0.0015",
+        "spentWei": "1500000000000000",
+        "spentPros": "0.0015",
+        "toppedUpWei": "0",
+        "toppedUpPros": "0.0",
+        "callsBefore": "13",
+        "callsAfter": "12",
+        "statusAfter": "HEALTHY",
+        "changed": true
+      },
+      {
+        "slot": "B",
+        "label": "Account B",
+        "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
+        "grantedBefore": true,
+        "grantedAfter": true,
+        "beforeWei": "10000000000000000",
+        "beforePros": "0.01",
+        "afterWei": "9465230000000000",
+        "afterPros": "0.00946523",
+        "deltaWei": "-534770000000000",
+        "deltaPros": "-0.00053477",
+        "spentWei": "534770000000000",
+        "spentPros": "0.00053477",
+        "toppedUpWei": "0",
+        "toppedUpPros": "0.0",
+        "callsBefore": "6",
+        "callsAfter": "6",
+        "statusAfter": "HEALTHY",
+        "changed": true
+      },
+      {
+        "slot": "C",
+        "label": "Account C",
+        "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "grantedBefore": false,
+        "grantedAfter": false,
+        "beforeWei": "0",
+        "beforePros": "0.0",
+        "afterWei": "0",
+        "afterPros": "0.0",
+        "deltaWei": "0",
+        "deltaPros": "0.0",
+        "spentWei": "0",
+        "spentPros": "0.0",
+        "toppedUpWei": "0",
+        "toppedUpPros": "0.0",
+        "callsBefore": "0",
+        "callsAfter": "0",
+        "statusAfter": "UNGRANTED_CONTROL",
+        "changed": false
+      }
+    ],
+    "warnings": [
+      {
+        "severity": "WARNING",
+        "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
+        "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "message": "Vault locked balance (409.988284 PROS) has thin headroom (9.988284 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "details": {
+          "lockedWei": "409988284989000000000",
+          "estimatedWaterLevelWei": "400000000000000000000",
+          "headroomWei": "9988284989000000000"
+        }
+      },
+      {
+        "severity": "INFO",
+        "code": "ACCOUNT_NOT_GRANTED",
+        "target": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
+        "message": "Account C (0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1) has no ChallengeSponsor grant (expected for Account C zero-quota control).",
+        "details": {
+          "slot": "C",
+          "remainingBudgetWei": "0"
+        }
+      }
+    ],
+    "evidenceNote": "ChallengeSponsor remainingBudgetWei verified at stated block heights #34873605 (0x2142105) and #34890769 (0x2146411) [span: 17164 blocks]."
+  }
+}
