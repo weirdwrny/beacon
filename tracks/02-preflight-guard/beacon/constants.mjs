@@ -24,9 +24,32 @@ export {
 export const CANONICAL_TRUE_HEX = `0x${'0'.repeat(63)}1`;
 export const CANONICAL_FALSE_HEX = `0x${'0'.repeat(64)}`;
 
-// Heuristic block gas capacity implied by Atlantic v0.19.0 water-level guidance
-// (~200 PROS at 10 gwei cap, ~400 PROS at 20 gwei cap => 20_000_000_000 gas units).
+// Heuristic block gas capacity implied by Atlantic v0.19.0 water-level guidance:
+// water_level = max_txs_per_block * max_gas_limit_per_tx * payer.maxGasPrice
+// (~200 PROS at 10 gwei cap, ~400 PROS at 20 gwei cap => ~20_000_000_000 gas units).
+// This is an estimated Atlantic v0.19.0 parameter, NOT a universal constant across chains.
+export const ATLANTIC_CHAIN_ID = 688689n;
 export const ATLANTIC_ESTIMATED_WATER_LEVEL_GAS = 20_000_000_000n;
+export const UINT64_MAX = (1n << 64n) - 1n;
+export const UINT256_MAX = (1n << 256n) - 1n;
+
+export const PREFLIGHT_VERDICT = Object.freeze({
+  ALLOW: 'ALLOW',
+  REJECT: 'REJECT',
+  INCONCLUSIVE: 'INCONCLUSIVE',
+});
+
+export const ATTRIBUTION_CONFIDENCE = Object.freeze({
+  CONFIRMED: 'CONFIRMED',
+  INFERRED: 'INFERRED',
+  UNRESOLVED: 'UNRESOLVED',
+});
+
+export const WATER_LEVEL_BASIS = Object.freeze({
+  CONFIRMED_PROTOCOL: 'CONFIRMED_PROTOCOL',
+  ESTIMATED_PROTOCOL: 'ESTIMATED_PROTOCOL',
+  UNAVAILABLE: 'UNAVAILABLE',
+});
 
 // Temporary 1 PROS balance override used during priced eth_call willPay simulations
 // so near-zero-balance senders are not rejected before willPay runs (per SKILL.md).
@@ -91,25 +114,48 @@ export const PREFLIGHT_STAGE = Object.freeze({
 
 export const PREFLIGHT_REASON = Object.freeze({
   ALLOWED: 'ALLOWED',
+  INVALID_NETWORK_CONFIG: 'INVALID_NETWORK_CONFIG',
+  NETWORK_CHAIN_ID_MISMATCH: 'NETWORK_CHAIN_ID_MISMATCH',
   INVALID_SENDER: 'INVALID_SENDER',
   INVALID_PAYER: 'INVALID_PAYER',
+  UNSUPPORTED_PAYER_KIND: 'UNSUPPORTED_PAYER_KIND',
   INVALID_TARGET: 'INVALID_TARGET',
   INVALID_VALUE: 'INVALID_VALUE',
   INVALID_DATA: 'INVALID_DATA',
   INVALID_PAYER_DATA: 'INVALID_PAYER_DATA',
+  INVALID_ACCESS_LIST: 'INVALID_ACCESS_LIST',
   INVALID_TX_PARAM: 'INVALID_TX_PARAM',
+  UNSAFE_INTEGER: 'UNSAFE_INTEGER',
+  ABI_FIELD_OUT_OF_RANGE: 'ABI_FIELD_OUT_OF_RANGE',
+  NONCE_TOO_LOW: 'NONCE_TOO_LOW',
+  NONCE_PENDING_CONFLICT: 'NONCE_PENDING_CONFLICT',
+  NONCE_TOO_HIGH: 'NONCE_TOO_HIGH',
+  GAS_LIMIT_BELOW_INTRINSIC: 'GAS_LIMIT_BELOW_INTRINSIC',
+  PRIORITY_FEE_EXCEEDS_MAX_FEE: 'PRIORITY_FEE_EXCEEDS_MAX_FEE',
+  MAX_FEE_BELOW_BASE_FEE: 'MAX_FEE_BELOW_BASE_FEE',
   PAYER_HAS_NO_CODE: 'PAYER_HAS_NO_CODE',
   SENDER_NOT_ACTIVATED: 'SENDER_NOT_ACTIVATED',
   SPONSOR_WITHDRAW_PENDING: 'SPONSOR_WITHDRAW_PENDING',
   SPONSOR_GAS_PRICE_TOO_HIGH: 'SPONSOR_GAS_PRICE_TOO_HIGH',
+  SPONSOR_BELOW_WATER_LEVEL: 'SPONSOR_BELOW_WATER_LEVEL',
   SPONSOR_POOL_BELOW_WATERMARK: 'SPONSOR_POOL_BELOW_WATERMARK',
+  WATER_LEVEL_PARAMETERS_UNAVAILABLE: 'WATER_LEVEL_PARAMETERS_UNAVAILABLE',
   GAS_LIMIT_EXCEEDS_POLICY_CAP: 'GAS_LIMIT_EXCEEDS_POLICY_CAP',
   WILLPAY_DECLINED: 'WILLPAY_DECLINED',
   WILLPAY_REVERTED: 'WILLPAY_REVERTED',
   WILLPAY_MALFORMED_RETURN: 'WILLPAY_MALFORMED_RETURN',
+  UNPRICED_WILLPAY_AMBIGUOUS: 'UNPRICED_WILLPAY_AMBIGUOUS',
+  CONFLICTING_SIMULATION_RESULTS: 'CONFLICTING_SIMULATION_RESULTS',
   TARGET_EXECUTION_REVERTED: 'TARGET_EXECUTION_REVERTED',
   SPONSORED_ESTIMATE_FAILED: 'SPONSORED_ESTIMATE_FAILED',
   SPONSORED_SIMULATION_FAILED: 'SPONSORED_SIMULATION_FAILED',
+  RPC_TIMEOUT: 'RPC_TIMEOUT',
+  RPC_NETWORK_ERROR: 'RPC_NETWORK_ERROR',
+  RPC_RATE_LIMITED: 'RPC_RATE_LIMITED',
+  RPC_UNSUPPORTED_METHOD: 'RPC_UNSUPPORTED_METHOD',
+  HISTORICAL_STATE_UNAVAILABLE: 'HISTORICAL_STATE_UNAVAILABLE',
+  RPC_MALFORMED_RESPONSE: 'RPC_MALFORMED_RESPONSE',
+  SIMULATION_STALE: 'SIMULATION_STALE',
 });
 
 export const PROTOCOL_ERROR_HINTS = Object.freeze({
@@ -377,4 +423,382 @@ export function formatPros(wei, decimals = 9) {
 export function formatGwei(wei) {
   if (wei === null || wei === undefined) return 'n/a';
   return `${ethers.formatUnits(wei, 'gwei')} gwei`;
+}
+
+/**
+ * Centralized SponsorRegistry water-level calculator shared by BeaconPreflightGuard
+ * and SponsorPoolMonitor.
+ *
+ * Pharos protocol admission formula:
+ *   water_level = max_transactions_per_block * max_gas_limit_per_tx * payer.maxGasPrice
+ *
+ * Distinguishes:
+ *   - CONFIRMED_PROTOCOL: caller supplied confirmed protocol parameters
+ *     (`confirmedWaterLevelWei` or `maxTransactionsPerBlock` + `maxGasLimitPerTx`)
+ *   - ESTIMATED_PROTOCOL: derived from `estimatedWaterLevelGas * maxGasPriceWei`
+ *     (defaults to Atlantic v0.19.0 guidance `20_000_000_000 * maxGasPriceWei` on Chain ID 688689)
+ *   - UNAVAILABLE: neither confirmed nor estimated protocol gas capacity is available
+ *     (or `maxGasPriceWei` is unavailable / zero)
+ */
+export function evaluateSponsorWaterLevel({
+  lockedBalanceWei,
+  maxGasPriceWei,
+  minPoolWatermarkWei = null,
+  chainId = null,
+  confirmedWaterLevelWei = null,
+  maxTransactionsPerBlock = null,
+  maxGasLimitPerTx = null,
+  estimatedWaterLevelGas = undefined,
+  headroomWarningBps = 11000n,
+}) {
+  const locked = BigInt(lockedBalanceWei);
+  const capWei =
+    maxGasPriceWei !== null && maxGasPriceWei !== undefined ? BigInt(maxGasPriceWei) : null;
+  const localFloorWei =
+    minPoolWatermarkWei !== null && minPoolWatermarkWei !== undefined
+      ? BigInt(minPoolWatermarkWei)
+      : null;
+  const warnBps = BigInt(headroomWarningBps ?? 11000n);
+
+  let thresholdBasis = WATER_LEVEL_BASIS.UNAVAILABLE;
+  let requiredBalanceWei = null;
+  let gasCapacityFactor = null;
+
+  if (confirmedWaterLevelWei !== null && confirmedWaterLevelWei !== undefined) {
+    requiredBalanceWei = BigInt(confirmedWaterLevelWei);
+    thresholdBasis = WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL;
+  } else if (
+    maxTransactionsPerBlock !== null &&
+    maxTransactionsPerBlock !== undefined &&
+    maxGasLimitPerTx !== null &&
+    maxGasLimitPerTx !== undefined &&
+    capWei !== null &&
+    capWei > 0n
+  ) {
+    gasCapacityFactor = BigInt(maxTransactionsPerBlock) * BigInt(maxGasLimitPerTx);
+    requiredBalanceWei = gasCapacityFactor * capWei;
+    thresholdBasis = WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL;
+  } else {
+    const resolvedGasFactor =
+      estimatedWaterLevelGas !== undefined
+        ? estimatedWaterLevelGas !== null
+          ? BigInt(estimatedWaterLevelGas)
+          : null
+        : chainId === null || chainId === undefined || BigInt(chainId) === ATLANTIC_CHAIN_ID
+          ? ATLANTIC_ESTIMATED_WATER_LEVEL_GAS
+          : null;
+
+    if (resolvedGasFactor !== null && resolvedGasFactor > 0n && capWei !== null && capWei > 0n) {
+      gasCapacityFactor = resolvedGasFactor;
+      requiredBalanceWei = resolvedGasFactor * capWei;
+      thresholdBasis = WATER_LEVEL_BASIS.ESTIMATED_PROTOCOL;
+    }
+  }
+
+  const headroomWei = requiredBalanceWei !== null ? locked - requiredBalanceWei : null;
+  const localHeadroomWei = localFloorWei !== null ? locked - localFloorWei : null;
+  const belowLocalWatermark = localFloorWei !== null && locked < localFloorWei;
+  const belowProtocolWaterLevel = requiredBalanceWei !== null && locked < requiredBalanceWei;
+
+  const effectiveMinBalanceWei =
+    requiredBalanceWei !== null && localFloorWei !== null
+      ? requiredBalanceWei >= localFloorWei
+        ? requiredBalanceWei
+        : localFloorWei
+      : requiredBalanceWei ?? localFloorWei;
+
+  let nearWaterLevel = false;
+  if (requiredBalanceWei !== null && requiredBalanceWei > 0n && !belowProtocolWaterLevel) {
+    const nearThreshold = (requiredBalanceWei * warnBps) / 10_000n;
+    nearWaterLevel = locked < nearThreshold;
+  }
+
+  let status;
+  let sufficient;
+  if (belowLocalWatermark && (thresholdBasis === WATER_LEVEL_BASIS.UNAVAILABLE || requiredBalanceWei === null)) {
+    status = 'BELOW_LOCAL_WATERMARK';
+    sufficient = false;
+  } else if (belowProtocolWaterLevel && thresholdBasis === WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL) {
+    status = 'BELOW_CONFIRMED_WATER_LEVEL';
+    sufficient = false;
+  } else if (belowLocalWatermark) {
+    status = 'BELOW_LOCAL_WATERMARK';
+    sufficient = false;
+  } else if (belowProtocolWaterLevel && thresholdBasis === WATER_LEVEL_BASIS.ESTIMATED_PROTOCOL) {
+    status = 'BELOW_ESTIMATED_WATER_LEVEL';
+    sufficient = false;
+  } else if (thresholdBasis === WATER_LEVEL_BASIS.UNAVAILABLE) {
+    status = 'PARAMETERS_UNAVAILABLE';
+    sufficient = null;
+  } else if (nearWaterLevel) {
+    status =
+      thresholdBasis === WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL
+        ? 'NEAR_CONFIRMED_WATER_LEVEL'
+        : 'NEAR_ESTIMATED_WATER_LEVEL';
+    sufficient = true;
+  } else {
+    status = 'HEALTHY';
+    sufficient = true;
+  }
+
+  return {
+    lockedBalanceWei: locked,
+    lockedBalancePros: ethers.formatEther(locked),
+    maxGasPriceWei: capWei,
+    maxGasPriceGwei: capWei !== null ? ethers.formatUnits(capWei, 'gwei') : null,
+    requiredBalanceWei,
+    requiredBalancePros: requiredBalanceWei !== null ? ethers.formatEther(requiredBalanceWei) : null,
+    headroomWei,
+    headroomPros: headroomWei !== null ? ethers.formatEther(headroomWei) : null,
+    minPoolWatermarkWei: localFloorWei,
+    minPoolWatermarkPros: localFloorWei !== null ? ethers.formatEther(localFloorWei) : null,
+    localHeadroomWei,
+    localHeadroomPros: localHeadroomWei !== null ? ethers.formatEther(localHeadroomWei) : null,
+    effectiveMinBalanceWei,
+    effectiveMinBalancePros:
+      effectiveMinBalanceWei !== null ? ethers.formatEther(effectiveMinBalanceWei) : null,
+    gasCapacityFactor,
+    thresholdBasis,
+    status,
+    sufficient,
+    belowLocalWatermark,
+    belowProtocolWaterLevel,
+    nearWaterLevel,
+  };
+}
+
+const RPC_TIMEOUT_CODES = new Set([
+  'TIMEOUT',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+const RPC_NETWORK_CODES = new Set([
+  'NETWORK_ERROR',
+  'SERVER_ERROR',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+]);
+
+const RPC_TIMEOUT_RE =
+  /request timeout|timed out|\btimeout\b|deadline exceeded|etimedout|gateway timeout|\b(?:408|504)\b/i;
+const RPC_RATE_LIMIT_RE = /too many requests|rate limit|rate-limit|throttle|\b429\b/i;
+const RPC_NETWORK_RE =
+  /fetch failed|socket hang up|network error|connection reset|connection refused|econnreset|econnrefused|enotfound|eai_again|bad gateway|service unavailable|temporarily unavailable|internal server error|\b(?:500|502|503)\b/i;
+const RPC_UNSUPPORTED_RE =
+  /method not found|method not available|unsupported method|not supported|does not exist|too many arguments|state override/i;
+const RPC_PRUNED_RE =
+  /missing trie node|state.*pruned|historical state|header not found|block not found|unknown block|old data not available|pruned/i;
+const EVM_REVERT_RE =
+  /execution reverted|\brevert(?:ed)?\b|invalid opcode|out of gas|stack underflow|stack overflow|invalid jump|panic/i;
+
+/**
+ * Classifies an error thrown during read-only RPC simulation into:
+ *   - confirmed EVM execution revert (`kind: 'EVM_REVERT'`)
+ *   - Pharos protocol admission rejection (`kind: 'PROTOCOL_REJECTION'`)
+ *   - infrastructure / transport / RPC error (`kind: 'RPC_INFRASTRUCTURE'`, maps to INCONCLUSIVE)
+ */
+export function classifyRpcOrExecutionError(err, extraInterfaces = []) {
+  const rawMessage = String(
+    err?.error?.message || err?.info?.error?.message || err?.shortMessage || err?.message || err || ''
+  );
+  const scrubbed = redactError(err);
+  const rpcCode = err?.error?.code ?? err?.info?.error?.code ?? null;
+  const httpStatus = err?.statusCode ?? err?.status ?? err?.info?.responseStatus ?? null;
+  const codes = [err?.code, err?.cause?.code, err?.error?.code, err?.info?.error?.code]
+    .filter((c) => c !== undefined && c !== null)
+    .map((c) => String(c));
+
+  // 1. Chain ID mismatch (configured network vs RPC node)
+  if (err?.code === 'NETWORK_CHAIN_ID_MISMATCH' || /chain id.*does not match/i.test(rawMessage)) {
+    return {
+      kind: 'NETWORK_CHAIN_ID_MISMATCH',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: false,
+      reasonCode: PREFLIGHT_REASON.NETWORK_CHAIN_ID_MISMATCH,
+      message: scrubbed.message,
+      remediation: 'Verify PHAROS_RPC_URL points to the configured network (Pharos Atlantic Chain ID 688689).',
+      revert: null,
+    };
+  }
+
+  // 2. Explicit Pharos protocol admission error codes
+  for (const [code, hint] of Object.entries(PROTOCOL_ERROR_HINTS)) {
+    if (rawMessage.includes(code)) {
+      return {
+        kind: 'PROTOCOL_REJECTION',
+        isConfirmedRevert: false,
+        isProtocolRejection: true,
+        isInfrastructureError: false,
+        protocolCode: code,
+        reasonCode:
+          code === 'TX_SPONSOR_BELOW_WATER_LEVEL'
+            ? PREFLIGHT_REASON.SPONSOR_BELOW_WATER_LEVEL
+            : code === 'TX_SPONSOR_GASPRICE_TOO_HIGH'
+              ? PREFLIGHT_REASON.SPONSOR_GAS_PRICE_TOO_HIGH
+              : code === 'TX_SPONSOR_WITHDRAW_PENDING'
+                ? PREFLIGHT_REASON.SPONSOR_WITHDRAW_PENDING
+                : PREFLIGHT_REASON.SPONSORED_SIMULATION_FAILED,
+        message: `${code}: ${hint}`,
+        remediation: hint,
+        revert: decodeRevertData(err, extraInterfaces),
+      };
+    }
+  }
+
+  // 3. Infrastructure / transport / rate-limit / unsupported / pruned checks MUST run
+  // before falling back to generic revert classification so network failures NEVER masquerade as reverts.
+  if (
+    httpStatus === 408 ||
+    httpStatus === 504 ||
+    codes.some((c) => RPC_TIMEOUT_CODES.has(c)) ||
+    RPC_TIMEOUT_RE.test(rawMessage)
+  ) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.RPC_TIMEOUT,
+      message: scrubbed.message || 'RPC request timed out during simulation.',
+      remediation:
+        'Retry preflight or configure a dedicated low-latency RPC endpoint (PHAROS_RPC_URL) and/or increase --timeout-ms. Do not sign until simulation completes.',
+      revert: null,
+    };
+  }
+
+  if (httpStatus === 429 || rpcCode === -32005 || RPC_RATE_LIMIT_RE.test(rawMessage)) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.RPC_RATE_LIMITED,
+      message: scrubbed.message || 'RPC endpoint rate-limited the simulation request.',
+      remediation:
+        'Wait before retrying or switch PHAROS_RPC_URL to a dedicated ZAN/Alchemy RPC endpoint (public Atlantic RPC cap is 500 req / 5 min).',
+      revert: null,
+    };
+  }
+
+  if (
+    (typeof httpStatus === 'number' && [500, 502, 503].includes(httpStatus)) ||
+    codes.some((c) => RPC_NETWORK_CODES.has(c)) ||
+    RPC_NETWORK_RE.test(rawMessage)
+  ) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.RPC_NETWORK_ERROR,
+      message: scrubbed.message || 'RPC network or server error during simulation.',
+      remediation:
+        'Verify RPC endpoint connectivity and health, then re-run preflight before signing.',
+      revert: null,
+    };
+  }
+
+  if (RPC_PRUNED_RE.test(rawMessage)) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.HISTORICAL_STATE_UNAVAILABLE,
+      message: scrubbed.message || 'Historical block state unavailable or pruned on RPC node.',
+      remediation:
+        'Re-run against latest block or query an archive-capable RPC endpoint.',
+      revert: null,
+    };
+  }
+
+  if (rpcCode === -32601 || RPC_UNSUPPORTED_RE.test(rawMessage)) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.RPC_UNSUPPORTED_METHOD,
+      message: scrubbed.message || 'RPC endpoint does not support the requested simulation method or parameters.',
+      remediation:
+        'Verify the RPC endpoint supports Pharos 0x53 simulation parameters or use an official Atlantic-compatible endpoint.',
+      revert: null,
+    };
+  }
+
+  if (err?.code === 'BAD_DATA' || err?.code === 'RPC_MALFORMED_RESPONSE' || /invalid json|malformed rpc|unexpected token/i.test(rawMessage)) {
+    return {
+      kind: 'RPC_INFRASTRUCTURE',
+      isConfirmedRevert: false,
+      isProtocolRejection: false,
+      isInfrastructureError: true,
+      reasonCode: PREFLIGHT_REASON.RPC_MALFORMED_RESPONSE,
+      message: scrubbed.message || 'Malformed or unreadable response from RPC node.',
+      remediation: 'Verify RPC endpoint integrity and retry preflight before signing.',
+      revert: null,
+    };
+  }
+
+  // 4. Confirmed EVM execution revert (revert payload, CALL_EXCEPTION, EIP-1474 code 3, or explicit EVM revert error)
+  const revertHex = extractRevertHex(err);
+  const hasConfirmedRevertSignal =
+    Boolean(revertHex && revertHex !== '0x') ||
+    err?.code === 'CALL_EXCEPTION' ||
+    rpcCode === 3 ||
+    EVM_REVERT_RE.test(rawMessage);
+
+  if (hasConfirmedRevertSignal) {
+    const decoded = decodeRevertData(err, extraInterfaces);
+    return {
+      kind: 'EVM_REVERT',
+      isConfirmedRevert: true,
+      isProtocolRejection: false,
+      isInfrastructureError: false,
+      reasonCode: PREFLIGHT_REASON.TARGET_EXECUTION_REVERTED,
+      message: decoded.message,
+      remediation:
+        'Fix the target calldata/parameters before retrying; approved reverts still deduct sponsor quota and payer gas on Pharos.',
+      revert: decoded,
+    };
+  }
+
+  // 5. Unknown/unclassified RPC error -> treat safely as INCONCLUSIVE (never fabricate a contract revert)
+  return {
+    kind: 'RPC_INFRASTRUCTURE',
+    isConfirmedRevert: false,
+    isProtocolRejection: false,
+    isInfrastructureError: true,
+    reasonCode: PREFLIGHT_REASON.RPC_NETWORK_ERROR,
+    message: scrubbed.message || 'Unclassified RPC failure during simulation.',
+    remediation: 'Inspect RPC connectivity/logs and re-run preflight; do not sign on an unclassified RPC error.',
+    revert: null,
+  };
+}
+
+/**
+ * Calculates EVM intrinsic gas (base + creation + EIP-2028 calldata + EIP-2930 access list).
+ */
+export function calculateIntrinsicGas({ to = null, data = '0x', accessList = [] } = {}) {
+  let gas = 21_000n;
+  if (to === null || to === undefined || to === '') {
+    gas += 32_000n;
+  }
+  const bytes = ethers.getBytes(data || '0x');
+  for (const byte of bytes) {
+    gas += byte === 0 ? 4n : 16n;
+  }
+  for (const entry of accessList || []) {
+    gas += 2_400n;
+    const keys = entry?.storageKeys || [];
+    gas += BigInt(keys.length) * 1_900n;
+  }
+  return gas;
 }
