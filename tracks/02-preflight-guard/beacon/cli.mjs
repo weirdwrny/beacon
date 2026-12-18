@@ -124,7 +124,7 @@ Preflight Options:
   --payer-data <0x...>       Opaque payerData hex (default: 0x)
   --watermark-pros <num>     Min vault locked watermark in PROS (default: 0.5)
   --max-allowed-gas <uint>   Beacon local policy gas cap (default: 500000)
-  --strict                   Exit with code 1 when verdict is REJECT (useful in CI)
+  --strict                   Exit with code 1 when verdict is REJECT or INCONCLUSIVE (useful in CI)
 
 Parse Options:
   parse <0x_tx_hash>         (or --tx <0x_tx_hash>)
@@ -252,13 +252,24 @@ function checkGlyph(val) {
 
 function formatPreflightHuman(result, requestMeta) {
   const lines = [];
-  const verdictTag = result.allowed ? 'ALLOW' : 'REJECT';
+  const verdictTag = result.verdict || (result.allowed ? 'ALLOW' : 'REJECT');
   lines.push(`=== Beacon Preflight Guard: ${verdictTag} ===`);
   lines.push(`Stage:        ${result.stage}`);
   lines.push(`Reason Code:  ${result.reasonCode}`);
   lines.push(`Verdict:      ${result.reason}`);
+  if (result.simulationMeta) {
+    const hashSuffix = result.simulationMeta.blockHash
+      ? ` [${result.simulationMeta.blockHash.slice(0, 12)}...]`
+      : '';
+    lines.push(
+      `Sim Block:    #${result.simulationMeta.blockNumber} (${result.simulationMeta.blockTag})${hashSuffix}`
+    );
+  }
   if (result.savedQuotaBurn) {
     lines.push('Protection:   SAVED QUOTA BURN (blocked target revert before signing)');
+  }
+  if (result.rpcError) {
+    lines.push(`RPC Error:    ${result.rpcError.code} — ${result.rpcError.message}`);
   }
   if (result.remediation) {
     lines.push(`Remediation:  ${result.remediation}`);
@@ -285,7 +296,14 @@ function formatPreflightHuman(result, requestMeta) {
   if (result.registry) {
     lines.push('');
     lines.push('--- SponsorRegistry ---');
-    lines.push(`Locked Balance: ${formatPros(result.registry.lockedBalanceWei)} (watermark: ${formatPros(result.registry.minPoolWatermarkWei)})`);
+    lines.push(`Locked Balance: ${formatPros(result.registry.lockedBalanceWei)} (local floor: ${formatPros(result.registry.minPoolWatermarkWei)})`);
+    if (result.registry.requiredBalanceWei !== null && result.registry.requiredBalanceWei !== undefined) {
+      lines.push(
+        `Water Level:    ${formatPros(result.registry.requiredBalanceWei)} (${result.registry.waterLevelBasis}, headroom: ${formatPros(result.registry.headroomWei)})`
+      );
+    } else if (result.registry.waterLevelBasis) {
+      lines.push(`Water Level:    unavailable (${result.registry.waterLevelBasis})`);
+    }
     lines.push(`Max Gas Price:  ${formatGwei(result.registry.maxGasPriceWei)}`);
     lines.push(`Pending Exit:   ${formatPros(result.registry.pendingExitWei)}`);
   }
@@ -348,6 +366,15 @@ function formatParseHuman(report) {
   lines.push('');
   lines.push('--- Who Paid Gas ---');
   lines.push(`Fee Bearer:   ${whoPaid.party} — ${whoPaid.label}`);
+  if (whoPaid.confidence) {
+    lines.push(`Confidence:   ${whoPaid.confidence}`);
+  }
+  if (Array.isArray(whoPaid.evidenceSources) && whoPaid.evidenceSources.length > 0) {
+    lines.push(`Evidence:     ${whoPaid.evidenceSources.join(', ')}`);
+  }
+  if (Array.isArray(whoPaid.conflictingEvidence) && whoPaid.conflictingEvidence.length > 0) {
+    lines.push(`Conflicts:    ${whoPaid.conflictingEvidence.join(' | ')}`);
+  }
   lines.push(`Sender Delta: ${whoPaid.senderBalanceDeltaWei !== null ? formatPros(whoPaid.senderBalanceDeltaWei) : 'unavailable'} (source: ${whoPaid.senderDeltaSource}${whoPaid.senderDeltaScope ? `, scope: ${whoPaid.senderDeltaScope}` : ''})`);
   if (whoPaid.balanceDeltaCaveat) {
     lines.push(`Delta Note:   ${whoPaid.balanceDeltaCaveat}`);
@@ -394,6 +421,24 @@ function formatParseHuman(report) {
     lines.push(`Explanation:  ${failure.explanation}`);
   }
 
+  if (report.replayDiagnostics?.performed) {
+    lines.push('');
+    lines.push(`Replay Note:  ${report.replayDiagnostics.disclaimer}`);
+  }
+
+  if (Array.isArray(report.limitations) && report.limitations.length > 0) {
+    lines.push('');
+    lines.push('--- Limitations ---');
+    for (const lim of report.limitations) {
+      lines.push(`- ${lim}`);
+    }
+  }
+
+  if (report.remediation) {
+    lines.push('');
+    lines.push(`Remediation:  ${report.remediation}`);
+  }
+
   return lines.join('\n');
 }
 
@@ -411,7 +456,12 @@ function formatMonitorHuman(snap) {
   lines.push('--- Vault & Policy Health ---');
   lines.push(`Paused:       ${snap.vault.paused ? 'YES (PAUSED!)' : 'No'}`);
   lines.push(`Vault Locked: ${formatPros(snap.vault.lockedWei)} (cap: ${formatGwei(snap.vault.maxGasPriceWei)})`);
-  lines.push(`Est WaterLvl: ~${formatPros(snap.vault.estimatedWaterLevelWei)} (headroom: ${formatPros(snap.vault.headroomAboveWaterLevelWei)})`);
+  const wlLabel = snap.vault.waterLevelBasis === 'CONFIRMED_PROTOCOL'
+    ? `Confirmed: ${formatPros(snap.vault.waterLevel?.requiredBalanceWei)} (headroom: ${formatPros(snap.vault.waterLevel?.headroomWei)})`
+    : snap.vault.waterLevelBasis === 'ESTIMATED_PROTOCOL'
+      ? `~${formatPros(snap.vault.estimatedWaterLevelWei)} [estimated] (headroom: ${formatPros(snap.vault.headroomAboveWaterLevelWei)})`
+      : 'unavailable (protocol block-gas parameters not configured)';
+  lines.push(`Water Level:  ${wlLabel}`);
   lines.push(`Pending Exit: ${formatPros(snap.vault.pendingExitWei)}${snap.vault.pendingExitWei > 0n ? ` (ready block #${snap.vault.exitReadyBlock})` : ''}`);
   lines.push(`Policy Scope: target=${shortAddr(snap.vault.allowedTarget)}, selector=${snap.vault.allowedSelector}, maxGasLimit=${snap.vault.maxGasLimitPerTx}`);
 
@@ -459,6 +509,9 @@ function formatDiffHuman(diff) {
 
   lines.push('');
   lines.push(`Evidence:     ${diff.evidenceNote}`);
+  if (diff.accountingNote) {
+    lines.push(`Accounting:   ${diff.accountingNote}`);
+  }
 
   if (diff.warnings.length > 0) {
     lines.push('');

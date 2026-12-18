@@ -1,32 +1,64 @@
 import { ethers } from 'ethers';
 import { challengeIface } from '../../../lib/forensics.mjs';
 import {
-  ATLANTIC_ESTIMATED_WATER_LEVEL_GAS,
+  WATER_LEVEL_BASIS,
+  evaluateSponsorWaterLevel,
   formatGwei,
   formatPros,
 } from './constants.mjs';
 
 function normalizeAccountEntries(accounts = []) {
-  return accounts.map((entry, idx) => {
-    if (typeof entry === 'string') {
-      const address = ethers.getAddress(entry);
-      return { slot: null, label: address, address };
+  const unique = [];
+  const seen = new Set();
+  const duplicateAccountsSkipped = [];
+
+  for (let idx = 0; idx < accounts.length; idx += 1) {
+    const entry = accounts[idx];
+    const normalized =
+      typeof entry === 'string'
+        ? {
+            slot: null,
+            label: ethers.getAddress(entry),
+            address: ethers.getAddress(entry),
+            index: idx,
+          }
+        : {
+            slot: entry.slot ?? null,
+            label: entry.label || (entry.slot ? `Account ${entry.slot}` : ethers.getAddress(entry.address)),
+            address: ethers.getAddress(entry.address),
+            index: idx,
+          };
+
+    const key = normalized.address.toLowerCase();
+    if (seen.has(key)) {
+      duplicateAccountsSkipped.push(normalized.address);
+      continue;
     }
-    const address = ethers.getAddress(entry.address);
-    return {
-      slot: entry.slot ?? null,
-      label: entry.label || (entry.slot ? `Account ${entry.slot}` : address),
-      address,
-      index: idx,
-    };
-  });
+    seen.add(key);
+    unique.push(normalized);
+  }
+
+  return { accounts: unique, duplicateAccountsSkipped };
 }
 
 function parseBlockHeight(blockNumber) {
   if (blockNumber === null || blockNumber === undefined || blockNumber === 'latest') {
     return null;
   }
-  return BigInt(blockNumber);
+  const parsed = BigInt(blockNumber);
+  if (parsed < 0n) {
+    throw new Error(`Invalid block height: blockNumber must be non-negative (got ${blockNumber}).`);
+  }
+  return parsed;
+}
+
+function assertValidCallResult(raw, fnName, blockTag) {
+  if (typeof raw !== 'string' || raw === '0x' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(raw)) {
+    throw new Error(
+      `Incomplete or malformed historical data from ChallengeSponsor.${fnName}() at block ${blockTag} (received "${String(raw)}").`
+    );
+  }
+  return raw;
 }
 
 /**
@@ -34,7 +66,7 @@ function parseBlockHeight(blockNumber) {
  *
  * Reads ChallengeSponsor `remainingBudgetWei` and vault health (`vaultStatus`, `paused`, policy rules)
  * pinned to exact stated block heights so before/after diffs serve as reproducible on-chain evidence,
- * and emits structured low-budget & vault-health warnings.
+ * using the centralized SponsorRegistry water-level evaluator and emitting structured warnings.
  */
 export class SponsorPoolMonitor {
   constructor(rpc, config, options = {}) {
@@ -57,7 +89,22 @@ export class SponsorPoolMonitor {
       options.minVaultLockedWei !== undefined && options.minVaultLockedWei !== null
         ? BigInt(options.minVaultLockedWei)
         : null;
-    this.waterLevelHeadroomBps = BigInt(options.waterLevelHeadroomBps ?? 11000n); // warn within +10% of estimated water level
+    this.waterLevelHeadroomBps = BigInt(options.waterLevelHeadroomBps ?? 11000n); // warn within +10% of water level
+    this.confirmedWaterLevelWei =
+      options.confirmedWaterLevelWei !== undefined && options.confirmedWaterLevelWei !== null
+        ? BigInt(options.confirmedWaterLevelWei)
+        : null;
+    this.maxTransactionsPerBlock =
+      options.maxTransactionsPerBlock !== undefined && options.maxTransactionsPerBlock !== null
+        ? BigInt(options.maxTransactionsPerBlock)
+        : null;
+    this.maxGasLimitPerBlockTx =
+      options.maxGasLimitPerBlockTx !== undefined && options.maxGasLimitPerBlockTx !== null
+        ? BigInt(options.maxGasLimitPerBlockTx)
+        : options.maxGasLimitPerTx !== undefined && options.maxGasLimitPerTx !== null
+          ? BigInt(options.maxGasLimitPerTx)
+          : null;
+    this.estimatedWaterLevelGas = options.estimatedWaterLevelGas;
     this.explicitReservePerCallWei =
       options.reservePerCallWei !== undefined && options.reservePerCallWei !== null
         ? BigInt(options.reservePerCallWei)
@@ -76,11 +123,19 @@ export class SponsorPoolMonitor {
 
     const explicitBlock = parseBlockHeight(blockNumber);
     const isHistoricalBlock = explicitBlock !== null;
-    const pinnedBlock =
-      explicitBlock !== null ? explicitBlock : BigInt(await this.rpc.call('eth_blockNumber', []));
+    let pinnedBlock;
+    if (explicitBlock !== null) {
+      pinnedBlock = explicitBlock;
+    } else {
+      const headHex = await this.rpc.call('eth_blockNumber', []);
+      if (typeof headHex !== 'string' || !/^0x[0-9a-fA-F]+$/.test(headHex)) {
+        throw new Error(`Malformed eth_blockNumber response: "${String(headHex)}".`);
+      }
+      pinnedBlock = BigInt(headHex);
+    }
     const blockTag = ethers.toQuantity(pinnedBlock);
 
-    const normalizedAccounts = normalizeAccountEntries(accounts);
+    const { accounts: normalizedAccounts, duplicateAccountsSkipped } = normalizeAccountEntries(accounts);
 
     // Resolve per-call reserve basis: for pinned historical blocks, derive from that block's
     // baseFeePerGas (never live eth_gasPrice) and record the exact fee basis for reproducibility.
@@ -112,15 +167,36 @@ export class SponsorPoolMonitor {
       ]),
     ]);
 
-    const [paused] = challengeIface.decodeFunctionResult('paused', pausedRaw);
-    const [allowedTarget] = challengeIface.decodeFunctionResult('allowedTarget', allowedTargetRaw);
-    const [allowedSelector] = challengeIface.decodeFunctionResult('allowedSelector', allowedSelectorRaw);
-    const [maxGasLimitPerTx] = challengeIface.decodeFunctionResult('maxGasLimitPerTx', maxGasLimitRaw);
-    const [lockedWei, maxGasPriceWei, pendingExitWei, exitReadyBlock] =
-      challengeIface.decodeFunctionResult('vaultStatus', vaultStatusRaw);
+    const [paused] = challengeIface.decodeFunctionResult('paused', assertValidCallResult(pausedRaw, 'paused', blockTag));
+    const [allowedTarget] = challengeIface.decodeFunctionResult(
+      'allowedTarget',
+      assertValidCallResult(allowedTargetRaw, 'allowedTarget', blockTag)
+    );
+    const [allowedSelector] = challengeIface.decodeFunctionResult(
+      'allowedSelector',
+      assertValidCallResult(allowedSelectorRaw, 'allowedSelector', blockTag)
+    );
+    const [maxGasLimitPerTx] = challengeIface.decodeFunctionResult(
+      'maxGasLimitPerTx',
+      assertValidCallResult(maxGasLimitRaw, 'maxGasLimitPerTx', blockTag)
+    );
+    const [lockedWei, maxGasPriceWei, pendingExitWei, exitReadyBlock] = challengeIface.decodeFunctionResult(
+      'vaultStatus',
+      assertValidCallResult(vaultStatusRaw, 'vaultStatus', blockTag)
+    );
 
-    const estimatedWaterLevelWei = maxGasPriceWei * ATLANTIC_ESTIMATED_WATER_LEVEL_GAS;
-    const headroomAboveWaterLevelWei = lockedWei - estimatedWaterLevelWei;
+    const chainId = this.config?.network?.chainId !== undefined ? BigInt(this.config.network.chainId) : null;
+    const waterLevel = evaluateSponsorWaterLevel({
+      lockedBalanceWei: lockedWei,
+      maxGasPriceWei,
+      minPoolWatermarkWei: this.minVaultLockedWei,
+      chainId,
+      confirmedWaterLevelWei: this.confirmedWaterLevelWei,
+      maxTransactionsPerBlock: this.maxTransactionsPerBlock,
+      maxGasLimitPerTx: this.maxGasLimitPerBlockTx,
+      estimatedWaterLevelGas: this.estimatedWaterLevelGas,
+      headroomWarningBps: this.waterLevelHeadroomBps,
+    });
 
     const vault = {
       paused,
@@ -134,23 +210,39 @@ export class SponsorPoolMonitor {
       pendingExitWei,
       pendingExitPros: ethers.formatEther(pendingExitWei),
       exitReadyBlock,
-      estimatedWaterLevelWei,
-      estimatedWaterLevelPros: ethers.formatEther(estimatedWaterLevelWei),
-      headroomAboveWaterLevelWei,
-      headroomAboveWaterLevelPros: ethers.formatEther(headroomAboveWaterLevelWei),
+      estimatedWaterLevelWei: waterLevel.requiredBalanceWei ?? 0n,
+      estimatedWaterLevelPros: waterLevel.requiredBalancePros ?? '0.0',
+      headroomAboveWaterLevelWei: waterLevel.headroomWei ?? 0n,
+      headroomAboveWaterLevelPros: waterLevel.headroomPros ?? '0.0',
+      waterLevelBasis: waterLevel.thresholdBasis,
+      waterLevelStatus: waterLevel.status,
+      waterLevel,
     };
 
     const warnings = [];
     this._evaluateVaultWarnings(vault, sponsor, warnings);
+
+    if (duplicateAccountsSkipped.length > 0) {
+      warnings.push({
+        severity: 'INFO',
+        code: 'DUPLICATE_ACCOUNTS_DEDUPLICATED',
+        target: sponsor,
+        message: `Deduplicated ${duplicateAccountsSkipped.length} duplicate account address(es) from monitor input.`,
+        details: { duplicateAccountsSkipped },
+      });
+    }
 
     const accountStates = [];
     for (let i = 0; i < normalizedAccounts.length; i += 1) {
       const meta = normalizedAccounts[i];
       const [remainingBudgetWei] = challengeIface.decodeFunctionResult(
         'remainingBudgetWei',
-        accountRawResults[i * 2]
+        assertValidCallResult(accountRawResults[i * 2], 'remainingBudgetWei', blockTag)
       );
-      const [granted] = challengeIface.decodeFunctionResult('granted', accountRawResults[i * 2 + 1]);
+      const [granted] = challengeIface.decodeFunctionResult(
+        'granted',
+        assertValidCallResult(accountRawResults[i * 2 + 1], 'granted', blockTag)
+      );
 
       const callsAffordable = reservePerCallWei > 0n ? remainingBudgetWei / reservePerCallWei : null;
       const status = this._classifyAccountStatus({
@@ -180,6 +272,7 @@ export class SponsorPoolMonitor {
 
     return {
       capturedAt: new Date().toISOString(),
+      chainId: this.config?.network?.chainId ?? null,
       sponsorAddress: sponsor,
       blockNumber: pinnedBlock,
       blockTag,
@@ -200,6 +293,7 @@ export class SponsorPoolMonitor {
       warnings,
       summary: {
         monitoredAccounts: accountStates.length,
+        duplicateAccountsSkipped: duplicateAccountsSkipped.length,
         grantedAccounts: accountStates.filter((a) => a.granted).length,
         totalRemainingBudgetWei,
         totalRemainingBudgetPros: ethers.formatEther(totalRemainingBudgetWei),
@@ -211,15 +305,55 @@ export class SponsorPoolMonitor {
   }
 
   /**
-   * Computes a verifiable before/after diff between two block-pinned snapshots.
+   * Computes a verifiable before/after net state diff between two block-pinned snapshots.
+   * Rejects reversed block ranges, different sponsors, different networks, and incomplete snapshots.
    */
   compareSnapshots(beforeSnapshot, afterSnapshot) {
-    if (!beforeSnapshot || !afterSnapshot) {
-      throw new Error('compareSnapshots requires both beforeSnapshot and afterSnapshot.');
+    if (!beforeSnapshot || typeof beforeSnapshot !== 'object' || !afterSnapshot || typeof afterSnapshot !== 'object') {
+      throw new Error('compareSnapshots requires both beforeSnapshot and afterSnapshot objects.');
+    }
+    if (
+      beforeSnapshot.blockNumber === undefined ||
+      beforeSnapshot.blockNumber === null ||
+      afterSnapshot.blockNumber === undefined ||
+      afterSnapshot.blockNumber === null
+    ) {
+      throw new Error('Incomplete snapshot: both beforeSnapshot and afterSnapshot require a numeric blockNumber.');
+    }
+    if (!beforeSnapshot.sponsorAddress || !afterSnapshot.sponsorAddress) {
+      throw new Error('Incomplete snapshot: both snapshots require sponsorAddress.');
+    }
+    if (!beforeSnapshot.vault || !afterSnapshot.vault || beforeSnapshot.vault.lockedWei === undefined || afterSnapshot.vault.lockedWei === undefined) {
+      throw new Error('Incomplete snapshot: both snapshots require vault.lockedWei.');
+    }
+
+    const beforeSponsor = ethers.getAddress(beforeSnapshot.sponsorAddress);
+    const afterSponsor = ethers.getAddress(afterSnapshot.sponsorAddress);
+    if (beforeSponsor.toLowerCase() !== afterSponsor.toLowerCase()) {
+      throw new Error(
+        `Cannot compare snapshots from different sponsors (${beforeSponsor} vs ${afterSponsor}).`
+      );
+    }
+
+    if (
+      beforeSnapshot.chainId !== undefined &&
+      beforeSnapshot.chainId !== null &&
+      afterSnapshot.chainId !== undefined &&
+      afterSnapshot.chainId !== null &&
+      BigInt(beforeSnapshot.chainId) !== BigInt(afterSnapshot.chainId)
+    ) {
+      throw new Error(
+        `Cannot compare snapshots from different networks (chainId ${beforeSnapshot.chainId} vs ${afterSnapshot.chainId}).`
+      );
     }
 
     const beforeBlock = BigInt(beforeSnapshot.blockNumber);
     const afterBlock = BigInt(afterSnapshot.blockNumber);
+    if (afterBlock < beforeBlock) {
+      throw new Error(
+        `Reversed historical block comparison rejected: afterBlock (#${afterBlock}) is less than beforeBlock (#${beforeBlock}).`
+      );
+    }
     const blockSpan = afterBlock - beforeBlock;
 
     const beforeByAddr = new Map(
@@ -231,7 +365,8 @@ export class SponsorPoolMonitor {
 
     const orderedKeys = [];
     for (const a of beforeSnapshot.accounts || []) {
-      orderedKeys.push(a.address.toLowerCase());
+      const k = a.address.toLowerCase();
+      if (!orderedKeys.includes(k)) orderedKeys.push(k);
     }
     for (const a of afterSnapshot.accounts || []) {
       const k = a.address.toLowerCase();
@@ -244,8 +379,8 @@ export class SponsorPoolMonitor {
       const beforeWei = before ? BigInt(before.remainingBudgetWei) : null;
       const afterWei = after ? BigInt(after.remainingBudgetWei) : null;
       const deltaWei = beforeWei !== null && afterWei !== null ? afterWei - beforeWei : null;
-      const spentWei = deltaWei !== null && deltaWei < 0n ? -deltaWei : 0n;
-      const toppedUpWei = deltaWei !== null && deltaWei > 0n ? deltaWei : 0n;
+      const netDecreaseWei = deltaWei !== null && deltaWei < 0n ? -deltaWei : 0n;
+      const netIncreaseWei = deltaWei !== null && deltaWei > 0n ? deltaWei : 0n;
 
       return {
         slot: after?.slot ?? before?.slot ?? null,
@@ -259,10 +394,15 @@ export class SponsorPoolMonitor {
         afterPros: afterWei !== null ? ethers.formatEther(afterWei) : null,
         deltaWei,
         deltaPros: deltaWei !== null ? ethers.formatEther(deltaWei) : null,
-        spentWei,
-        spentPros: ethers.formatEther(spentWei),
-        toppedUpWei,
-        toppedUpPros: ethers.formatEther(toppedUpWei),
+        netDecreaseWei,
+        netDecreasePros: ethers.formatEther(netDecreaseWei),
+        netIncreaseWei,
+        netIncreasePros: ethers.formatEther(netIncreaseWei),
+        // Backwards-compatible aliases (state diff reflects net change, not gross event sum)
+        spentWei: netDecreaseWei,
+        spentPros: ethers.formatEther(netDecreaseWei),
+        toppedUpWei: netIncreaseWei,
+        toppedUpPros: ethers.formatEther(netIncreaseWei),
         callsBefore: before?.callsAffordable ?? null,
         callsAfter: after?.callsAffordable ?? null,
         statusAfter: after?.status ?? null,
@@ -275,19 +415,10 @@ export class SponsorPoolMonitor {
     const vaultLockedDeltaWei = afterVaultLocked - beforeVaultLocked;
 
     const warnings = [...(afterSnapshot.warnings || [])];
-    if (
-      beforeSnapshot.sponsorAddress.toLowerCase() !== afterSnapshot.sponsorAddress.toLowerCase()
-    ) {
-      warnings.unshift({
-        severity: 'CRITICAL',
-        code: 'SPONSOR_ADDRESS_MISMATCH',
-        target: afterSnapshot.sponsorAddress,
-        message: `Snapshots compare different sponsors (${beforeSnapshot.sponsorAddress} vs ${afterSnapshot.sponsorAddress}).`,
-      });
-    }
 
     return {
-      sponsorAddress: afterSnapshot.sponsorAddress,
+      chainId: afterSnapshot.chainId ?? beforeSnapshot.chainId ?? null,
+      sponsorAddress: afterSponsor,
       beforeBlock,
       beforeBlockTag: beforeSnapshot.blockTag,
       afterBlock,
@@ -304,10 +435,12 @@ export class SponsorPoolMonitor {
         lockedDeltaPros: ethers.formatEther(vaultLockedDeltaWei),
         pausedBefore: beforeSnapshot.vault.paused,
         pausedAfter: afterSnapshot.vault.paused,
-        pendingExitAfterWei: BigInt(afterSnapshot.vault.pendingExitWei),
+        pendingExitAfterWei: BigInt(afterSnapshot.vault.pendingExitWei ?? 0n),
       },
       accountDiffs,
       warnings,
+      accountingNote:
+        'Block-pinned state diff measures net remainingBudgetWei change (after - before). Gross quota spending can exceed net decrease if BudgetToppedUp or BudgetGranted occurred within the block window.',
       evidenceNote:
         `ChallengeSponsor remainingBudgetWei verified at stated block heights #${beforeBlock} (${beforeSnapshot.blockTag}) ` +
         `and #${afterBlock} (${afterSnapshot.blockTag}) [span: ${blockSpan} blocks].`,
@@ -321,8 +454,19 @@ export class SponsorPoolMonitor {
     if (beforeBlock === undefined || beforeBlock === null) {
       throw new Error('compareBlocks requires a concrete beforeBlock height.');
     }
+    const parsedBefore = parseBlockHeight(beforeBlock);
+    const parsedAfter = parseBlockHeight(afterBlock);
+    if (parsedBefore === null) {
+      throw new Error('compareBlocks requires a concrete numeric beforeBlock height (not "latest").');
+    }
+    if (parsedAfter !== null && parsedAfter < parsedBefore) {
+      throw new Error(
+        `Reversed historical block comparison rejected: afterBlock (#${parsedAfter}) is less than beforeBlock (#${parsedBefore}).`
+      );
+    }
+
     const [before, after] = await Promise.all([
-      this.snapshot({ accounts, blockNumber: beforeBlock, sponsorAddress }),
+      this.snapshot({ accounts, blockNumber: parsedBefore, sponsorAddress }),
       this.snapshot({ accounts, blockNumber: afterBlock, sponsorAddress }),
     ]);
     return {
@@ -476,32 +620,48 @@ export class SponsorPoolMonitor {
       });
     }
 
-    if (vault.estimatedWaterLevelWei > 0n) {
-      const nearThreshold = (vault.estimatedWaterLevelWei * this.waterLevelHeadroomBps) / 10_000n;
-      if (vault.lockedWei < vault.estimatedWaterLevelWei) {
-        warnings.push({
-          severity: 'CRITICAL',
-          code: 'VAULT_BELOW_ESTIMATED_WATER_LEVEL',
-          target: sponsor,
-          message: `Vault locked balance (${formatPros(vault.lockedWei)}) is below estimated Atlantic water level (${formatPros(vault.estimatedWaterLevelWei)} at ${formatGwei(vault.maxGasPriceWei)} cap); risk of TX_SPONSOR_BELOW_WATER_LEVEL (159).`,
-          details: {
-            lockedWei: vault.lockedWei,
-            estimatedWaterLevelWei: vault.estimatedWaterLevelWei,
-          },
-        });
-      } else if (vault.lockedWei < nearThreshold) {
-        warnings.push({
-          severity: 'WARNING',
-          code: 'VAULT_NEAR_ESTIMATED_WATER_LEVEL',
-          target: sponsor,
-          message: `Vault locked balance (${formatPros(vault.lockedWei)}) has thin headroom (${formatPros(vault.headroomAboveWaterLevelWei)}) above estimated water level (${formatPros(vault.estimatedWaterLevelWei)} at ${formatGwei(vault.maxGasPriceWei)} cap).`,
-          details: {
-            lockedWei: vault.lockedWei,
-            estimatedWaterLevelWei: vault.estimatedWaterLevelWei,
-            headroomWei: vault.headroomAboveWaterLevelWei,
-          },
-        });
-      }
+    const wl = vault.waterLevel;
+    if (wl.thresholdBasis === WATER_LEVEL_BASIS.UNAVAILABLE) {
+      warnings.push({
+        severity: 'WARNING',
+        code: 'WATER_LEVEL_PARAMETERS_UNAVAILABLE',
+        target: sponsor,
+        message: `Protocol water-level parameters are unavailable for vault (${formatPros(vault.lockedWei)} locked, cap ${formatGwei(vault.maxGasPriceWei)}); admission headroom cannot be verified automatically.`,
+        details: {
+          lockedWei: vault.lockedWei,
+          maxGasPriceWei: vault.maxGasPriceWei,
+        },
+      });
+    } else if (wl.belowProtocolWaterLevel) {
+      const isConfirmed = wl.thresholdBasis === WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL;
+      warnings.push({
+        severity: 'CRITICAL',
+        code: isConfirmed ? 'VAULT_BELOW_CONFIRMED_WATER_LEVEL' : 'VAULT_BELOW_ESTIMATED_WATER_LEVEL',
+        target: sponsor,
+        message: `Vault locked balance (${formatPros(vault.lockedWei)}) is below ${isConfirmed ? 'confirmed' : 'estimated'} water level (${formatPros(wl.requiredBalanceWei)} at ${formatGwei(vault.maxGasPriceWei)} cap); risk of TX_SPONSOR_BELOW_WATER_LEVEL (159).`,
+        details: {
+          lockedWei: vault.lockedWei,
+          requiredBalanceWei: wl.requiredBalanceWei,
+          estimatedWaterLevelWei: wl.requiredBalanceWei,
+          headroomWei: wl.headroomWei,
+          thresholdBasis: wl.thresholdBasis,
+        },
+      });
+    } else if (wl.nearWaterLevel) {
+      const isConfirmed = wl.thresholdBasis === WATER_LEVEL_BASIS.CONFIRMED_PROTOCOL;
+      warnings.push({
+        severity: 'WARNING',
+        code: isConfirmed ? 'VAULT_NEAR_CONFIRMED_WATER_LEVEL' : 'VAULT_NEAR_ESTIMATED_WATER_LEVEL',
+        target: sponsor,
+        message: `Vault locked balance (${formatPros(vault.lockedWei)}) has thin headroom (${formatPros(wl.headroomWei)}) above ${isConfirmed ? 'confirmed' : 'estimated'} water level (${formatPros(wl.requiredBalanceWei)} at ${formatGwei(vault.maxGasPriceWei)} cap).`,
+        details: {
+          lockedWei: vault.lockedWei,
+          requiredBalanceWei: wl.requiredBalanceWei,
+          estimatedWaterLevelWei: wl.requiredBalanceWei,
+          headroomWei: wl.headroomWei,
+          thresholdBasis: wl.thresholdBasis,
+        },
+      });
     }
   }
 
