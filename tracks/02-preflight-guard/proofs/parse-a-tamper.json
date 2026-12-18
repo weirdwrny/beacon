@@ -19,11 +19,22 @@
     },
     "whoPaid": {
       "party": "SENDER",
-      "label": "Sender (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40)",
-      "verifiedByBalanceDelta": true,
+      "confidence": "INFERRED",
+      "label": "Sender (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40) (block-level delta; 1 other tx(s) in same block)",
+      "verifiedByBalanceDelta": false,
+      "evidenceSources": [
+        "tx_type_0x53",
+        "receipt_status_reverted",
+        "shared_block_balance_delta_ambiguous",
+        "historical_check_payment_replay"
+      ],
+      "conflictingEvidence": [],
       "senderBalanceDeltaWei": "-27399000000000",
       "senderBalanceDeltaPros": "-0.000027399",
       "senderDeltaSource": "adjacent_block_state",
+      "senderDeltaScope": "shared_block_net_delta",
+      "sameBlockOtherTxCount": 1,
+      "balanceDeltaCaveat": "Block #34886093 contains 1 other transaction(s); adjacent-block sender balance delta reflects net block-level change and may be affected by other same-block transactions.",
       "txValueWei": "1",
       "txValuePros": "0.000000000000000001"
     },
@@ -43,7 +54,7 @@
     },
     "quota": {
       "sponsorApproved": false,
-      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "sponsorDecisionSource": "inferred_sender_paid_gas_block_delta",
       "reservedWei": null,
       "reservedPros": null,
       "remainingWei": null,
@@ -51,13 +62,15 @@
       "quotaOverheadWei": null,
       "quotaOverheadPros": null,
       "quotaBurnedOnRevert": false,
-      "decodedLogs": []
+      "decodedLogs": [],
+      "malformedLogs": []
     },
     "failure": {
       "category": "SPONSOR_DECLINED_POLICY",
       "sponsorApproved": false,
-      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "sponsorDecisionSource": "inferred_sender_paid_gas_block_delta",
       "policyDeclineReason": "NonZeroValue",
+      "policyDeclineSource": "historical_replay",
       "challengeReplayDecision": {
         "blockNumber": "34886092",
         "decisionIndex": 6,
@@ -66,8 +79,25 @@
         "remainingWei": "20000000000000000"
       },
       "revert": null,
-      "explanation": "Sponsor declined in willPay (0x1e0cf379); willPay state rolled back and target did not run. ChallengeSponsor policy reason: NonZeroValue (ChallengeSponsor requires zero native value (msg.value == 0).). Sender paid 0.000027 PROS up to the decline and consumed nonce."
+      "revertSource": null,
+      "explanation": "Sponsor declined in willPay (0x1e0cf379); willPay state rolled back and target did not run. Historical checkPayment replay at #34886092 suggests: ChallengeSponsor.NonZeroValue (ChallengeSponsor requires zero native value (msg.value == 0).). Sender paid 0.000027399 PROS up to the decline and consumed nonce."
     },
-    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+    "replayDiagnostics": {
+      "performed": true,
+      "targetRevertReplay": null,
+      "challengePolicyReplay": {
+        "blockNumber": "34886092",
+        "decisionIndex": 6,
+        "decision": "NonZeroValue",
+        "reserveWei": "0",
+        "remainingWei": "20000000000000000"
+      },
+      "disclaimer": "Historical eth_call / checkPayment replays are supplementary diagnostics against prior block state and are not original execution trace proof."
+    },
+    "limitations": [
+      "Block #34886093 contains 1 other transaction(s); adjacent-block sender balance delta reflects net block-level change and may be affected by other same-block transactions."
+    ],
+    "remediation": "Run BeaconPreflightGuard before broadcasting to surface sponsor policy declines before consuming sender nonce and gas.",
+    "attributionRuleNote": "Attributed from transaction-specific evidence (0x53 receipt status, verified Payer logs) and isolated sender balance deltas adjusted for tx value — never from shared Vault deltas alone or ambiguous zero net block deltas."
   }
 }

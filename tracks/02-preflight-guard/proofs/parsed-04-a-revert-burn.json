@@ -19,11 +19,23 @@
     },
     "whoPaid": {
       "party": "PAYER",
-      "label": "Payer (0xfa219F1493D5ee63cEbC266327E40F0A299D431B) via SponsorRegistry",
-      "verifiedByBalanceDelta": true,
+      "confidence": "CONFIRMED",
+      "label": "Payer (0xfa219F1493D5ee63cEbC266327E40F0A299D431B) via SponsorRegistry (block-level delta; 1 other tx(s) in same block)",
+      "verifiedByBalanceDelta": false,
+      "evidenceSources": [
+        "tx_type_0x53",
+        "receipt_status_reverted",
+        "shared_block_balance_delta_ambiguous",
+        "payer_approval_log",
+        "historical_target_revert_replay"
+      ],
+      "conflictingEvidence": [],
       "senderBalanceDeltaWei": "0",
       "senderBalanceDeltaPros": "0.0",
       "senderDeltaSource": "adjacent_block_state",
+      "senderDeltaScope": "shared_block_net_delta",
+      "sameBlockOtherTxCount": 1,
+      "balanceDeltaCaveat": "Block #34888980 contains 1 other transaction(s); adjacent-block sender balance delta reflects net block-level change and may be affected by other same-block transactions.",
       "txValueWei": "0",
       "txValuePros": "0.0"
     },
@@ -62,13 +74,15 @@
           "remainingWei": "18500000000000000",
           "remainingPros": "0.0185"
         }
-      ]
+      ],
+      "malformedLogs": []
     },
     "failure": {
       "category": "APPROVED_TARGET_REVERTED",
       "sponsorApproved": true,
       "sponsorDecisionSource": "payer_approval_log",
       "policyDeclineReason": null,
+      "policyDeclineSource": null,
       "challengeReplayDecision": null,
       "revert": {
         "kind": "CUSTOM_ERROR",
@@ -79,8 +93,27 @@
         "message": "ZeroInput()",
         "rawData": "0xaf458c07"
       },
-      "explanation": "Sponsor approved willPay (0x1e0cf379), then target execution reverted (ZeroInput()). Payer paid 0.000034 PROS in settled gas. Quota reservation of 0.0015 PROS still applied and was NOT refunded."
+      "revertSource": "historical_replay",
+      "explanation": "Sponsor approved willPay (0x1e0cf379), then target execution reverted (ZeroInput(); source: historical_replay). Payer paid 0.000034233 PROS in settled gas. Quota reservation of 0.0015 PROS still applied and was NOT refunded."
     },
-    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+    "replayDiagnostics": {
+      "performed": true,
+      "targetRevertReplay": {
+        "kind": "CUSTOM_ERROR",
+        "name": "ZeroInput",
+        "signature": "ZeroInput()",
+        "selector": "0xaf458c07",
+        "args": [],
+        "message": "ZeroInput()",
+        "rawData": "0xaf458c07"
+      },
+      "challengePolicyReplay": null,
+      "disclaimer": "Historical eth_call / checkPayment replays are supplementary diagnostics against prior block state and are not original execution trace proof."
+    },
+    "limitations": [
+      "Block #34888980 contains 1 other transaction(s); adjacent-block sender balance delta reflects net block-level change and may be affected by other same-block transactions."
+    ],
+    "remediation": "Run BeaconPreflightGuard before signing to catch target reverts and avoid burning sponsor quota and payer gas.",
+    "attributionRuleNote": "Attributed from transaction-specific evidence (0x53 receipt status, verified Payer logs) and isolated sender balance deltas adjusted for tx value — never from shared Vault deltas alone or ambiguous zero net block deltas."
   }
 }

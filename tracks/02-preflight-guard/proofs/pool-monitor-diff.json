@@ -3,12 +3,21 @@
   "mode": "diff",
   "readOnly": true,
   "before": {
-    "capturedAt": "2026-12-17T22:58:47.304Z",
+    "capturedAt": "2026-12-18T23:00:39.005Z",
+    "chainId": 688689,
     "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-    "blockNumber": "34873605",
-    "blockTag": "0x2142105",
-    "reservePerCallWei": "1500000000000000",
-    "reservePerCallPros": "0.0015",
+    "blockNumber": "34884997",
+    "blockTag": "0x2144d85",
+    "reservePerCallWei": "150000000000000",
+    "reservePerCallPros": "0.00015",
+    "reserveBasis": {
+      "gasLimit": "150000",
+      "gasPriceWei": "1000000000",
+      "gasPriceGwei": "1.0",
+      "blockBaseFeeWei": "1000000000",
+      "blockBaseFeeGwei": "1.0",
+      "source": "pinned_block_base_fee"
+    },
     "vault": {
       "paused": false,
       "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
@@ -24,39 +33,64 @@
       "estimatedWaterLevelWei": "400000000000000000000",
       "estimatedWaterLevelPros": "400.0",
       "headroomAboveWaterLevelWei": "9988421987000000000",
-      "headroomAboveWaterLevelPros": "9.988421987"
+      "headroomAboveWaterLevelPros": "9.988421987",
+      "waterLevelBasis": "ESTIMATED_PROTOCOL",
+      "waterLevelStatus": "NEAR_ESTIMATED_WATER_LEVEL",
+      "waterLevel": {
+        "lockedBalanceWei": "409988421987000000000",
+        "lockedBalancePros": "409.988421987",
+        "maxGasPriceWei": "20000000000",
+        "maxGasPriceGwei": "20.0",
+        "requiredBalanceWei": "400000000000000000000",
+        "requiredBalancePros": "400.0",
+        "headroomWei": "9988421987000000000",
+        "headroomPros": "9.988421987",
+        "minPoolWatermarkWei": null,
+        "minPoolWatermarkPros": null,
+        "localHeadroomWei": null,
+        "localHeadroomPros": null,
+        "effectiveMinBalanceWei": "400000000000000000000",
+        "effectiveMinBalancePros": "400.0",
+        "gasCapacityFactor": "20000000000",
+        "thresholdBasis": "ESTIMATED_PROTOCOL",
+        "status": "NEAR_ESTIMATED_WATER_LEVEL",
+        "sufficient": true,
+        "belowLocalWatermark": false,
+        "belowProtocolWaterLevel": false,
+        "nearWaterLevel": true
+      }
     },
     "accounts": [
       {
         "slot": "A",
         "label": "Account A",
         "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
-        "blockNumber": "34873605",
-        "blockTag": "0x2142105",
+        "blockNumber": "34884997",
+        "blockTag": "0x2144d85",
         "granted": true,
         "remainingBudgetWei": "20000000000000000",
         "remainingBudgetPros": "0.02",
-        "callsAffordable": "13",
+        "callsAffordable": "133",
         "status": "HEALTHY"
       },
       {
         "slot": "B",
         "label": "Account B",
         "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
-        "blockNumber": "34873605",
-        "blockTag": "0x2142105",
+        "blockNumber": "34884997",
+        "blockTag": "0x2144d85",
         "granted": true,
         "remainingBudgetWei": "10000000000000000",
         "remainingBudgetPros": "0.01",
-        "callsAffordable": "6",
+        "callsAffordable": "66",
         "status": "HEALTHY"
       },
       {
         "slot": "C",
         "label": "Account C",
         "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
-        "blockNumber": "34873605",
-        "blockTag": "0x2142105",
+        "blockNumber": "34884997",
+        "blockTag": "0x2144d85",
         "granted": false,
         "remainingBudgetWei": "0",
         "remainingBudgetPros": "0.0",
@@ -69,11 +103,13 @@
         "severity": "WARNING",
         "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
         "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-        "message": "Vault locked balance (409.988421 PROS) has thin headroom (9.988421 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "message": "Vault locked balance (409.988421987 PROS) has thin headroom (9.988421987 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
         "details": {
           "lockedWei": "409988421987000000000",
+          "requiredBalanceWei": "400000000000000000000",
           "estimatedWaterLevelWei": "400000000000000000000",
-          "headroomWei": "9988421987000000000"
+          "headroomWei": "9988421987000000000",
+          "thresholdBasis": "ESTIMATED_PROTOCOL"
         }
       },
       {
@@ -89,6 +125,7 @@
     ],
     "summary": {
       "monitoredAccounts": 3,
+      "duplicateAccountsSkipped": 0,
       "grantedAccounts": 2,
       "totalRemainingBudgetWei": "30000000000000000",
       "totalRemainingBudgetPros": "0.03",
@@ -98,12 +135,21 @@
     }
   },
   "after": {
-    "capturedAt": "2026-12-17T22:58:41.412Z",
+    "capturedAt": "2026-12-18T23:00:40.987Z",
+    "chainId": 688689,
     "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-    "blockNumber": "34890769",
-    "blockTag": "0x2146411",
-    "reservePerCallWei": "1500000000000000",
-    "reservePerCallPros": "0.0015",
+    "blockNumber": "34890245",
+    "blockTag": "0x2146205",
+    "reservePerCallWei": "150000000000000",
+    "reservePerCallPros": "0.00015",
+    "reserveBasis": {
+      "gasLimit": "150000",
+      "gasPriceWei": "1000000000",
+      "gasPriceGwei": "1.0",
+      "blockBaseFeeWei": "1000000000",
+      "blockBaseFeeGwei": "1.0",
+      "source": "pinned_block_base_fee"
+    },
     "vault": {
       "paused": false,
       "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
@@ -119,39 +165,64 @@
       "estimatedWaterLevelWei": "400000000000000000000",
       "estimatedWaterLevelPros": "400.0",
       "headroomAboveWaterLevelWei": "9988284989000000000",
-      "headroomAboveWaterLevelPros": "9.988284989"
+      "headroomAboveWaterLevelPros": "9.988284989",
+      "waterLevelBasis": "ESTIMATED_PROTOCOL",
+      "waterLevelStatus": "NEAR_ESTIMATED_WATER_LEVEL",
+      "waterLevel": {
+        "lockedBalanceWei": "409988284989000000000",
+        "lockedBalancePros": "409.988284989",
+        "maxGasPriceWei": "20000000000",
+        "maxGasPriceGwei": "20.0",
+        "requiredBalanceWei": "400000000000000000000",
+        "requiredBalancePros": "400.0",
+        "headroomWei": "9988284989000000000",
+        "headroomPros": "9.988284989",
+        "minPoolWatermarkWei": null,
+        "minPoolWatermarkPros": null,
+        "localHeadroomWei": null,
+        "localHeadroomPros": null,
+        "effectiveMinBalanceWei": "400000000000000000000",
+        "effectiveMinBalancePros": "400.0",
+        "gasCapacityFactor": "20000000000",
+        "thresholdBasis": "ESTIMATED_PROTOCOL",
+        "status": "NEAR_ESTIMATED_WATER_LEVEL",
+        "sufficient": true,
+        "belowLocalWatermark": false,
+        "belowProtocolWaterLevel": false,
+        "nearWaterLevel": true
+      }
     },
     "accounts": [
       {
         "slot": "A",
         "label": "Account A",
         "address": "0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40",
-        "blockNumber": "34890769",
-        "blockTag": "0x2146411",
+        "blockNumber": "34890245",
+        "blockTag": "0x2146205",
         "granted": true,
         "remainingBudgetWei": "18500000000000000",
         "remainingBudgetPros": "0.0185",
-        "callsAffordable": "12",
+        "callsAffordable": "123",
         "status": "HEALTHY"
       },
       {
         "slot": "B",
         "label": "Account B",
         "address": "0x53669548183cBbAec90c1359eCd57fB656EBc80B",
-        "blockNumber": "34890769",
-        "blockTag": "0x2146411",
+        "blockNumber": "34890245",
+        "blockTag": "0x2146205",
         "granted": true,
         "remainingBudgetWei": "9465230000000000",
         "remainingBudgetPros": "0.00946523",
-        "callsAffordable": "6",
+        "callsAffordable": "63",
         "status": "HEALTHY"
       },
       {
         "slot": "C",
         "label": "Account C",
         "address": "0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1",
-        "blockNumber": "34890769",
-        "blockTag": "0x2146411",
+        "blockNumber": "34890245",
+        "blockTag": "0x2146205",
         "granted": false,
         "remainingBudgetWei": "0",
         "remainingBudgetPros": "0.0",
@@ -164,11 +235,13 @@
         "severity": "WARNING",
         "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
         "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-        "message": "Vault locked balance (409.988284 PROS) has thin headroom (9.988284 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "message": "Vault locked balance (409.988284989 PROS) has thin headroom (9.988284989 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
         "details": {
           "lockedWei": "409988284989000000000",
+          "requiredBalanceWei": "400000000000000000000",
           "estimatedWaterLevelWei": "400000000000000000000",
-          "headroomWei": "9988284989000000000"
+          "headroomWei": "9988284989000000000",
+          "thresholdBasis": "ESTIMATED_PROTOCOL"
         }
       },
       {
@@ -184,6 +257,7 @@
     ],
     "summary": {
       "monitoredAccounts": 3,
+      "duplicateAccountsSkipped": 0,
       "grantedAccounts": 2,
       "totalRemainingBudgetWei": "27965230000000000",
       "totalRemainingBudgetPros": "0.02796523",
@@ -193,12 +267,29 @@
     }
   },
   "diff": {
+    "chainId": 688689,
     "sponsorAddress": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-    "beforeBlock": "34873605",
-    "beforeBlockTag": "0x2142105",
-    "afterBlock": "34890769",
-    "afterBlockTag": "0x2146411",
-    "blockSpan": "17164",
+    "beforeBlock": "34884997",
+    "beforeBlockTag": "0x2144d85",
+    "afterBlock": "34890245",
+    "afterBlockTag": "0x2146205",
+    "blockSpan": "5248",
+    "reserveBasisBefore": {
+      "gasLimit": "150000",
+      "gasPriceWei": "1000000000",
+      "gasPriceGwei": "1.0",
+      "blockBaseFeeWei": "1000000000",
+      "blockBaseFeeGwei": "1.0",
+      "source": "pinned_block_base_fee"
+    },
+    "reserveBasisAfter": {
+      "gasLimit": "150000",
+      "gasPriceWei": "1000000000",
+      "gasPriceGwei": "1.0",
+      "blockBaseFeeWei": "1000000000",
+      "blockBaseFeeGwei": "1.0",
+      "source": "pinned_block_base_fee"
+    },
     "vaultDelta": {
       "beforeLockedWei": "409988421987000000000",
       "beforeLockedPros": "409.988421987",
@@ -223,12 +314,16 @@
         "afterPros": "0.0185",
         "deltaWei": "-1500000000000000",
         "deltaPros": "-0.0015",
+        "netDecreaseWei": "1500000000000000",
+        "netDecreasePros": "0.0015",
+        "netIncreaseWei": "0",
+        "netIncreasePros": "0.0",
         "spentWei": "1500000000000000",
         "spentPros": "0.0015",
         "toppedUpWei": "0",
         "toppedUpPros": "0.0",
-        "callsBefore": "13",
-        "callsAfter": "12",
+        "callsBefore": "133",
+        "callsAfter": "123",
         "statusAfter": "HEALTHY",
         "changed": true
       },
@@ -244,12 +339,16 @@
         "afterPros": "0.00946523",
         "deltaWei": "-534770000000000",
         "deltaPros": "-0.00053477",
+        "netDecreaseWei": "534770000000000",
+        "netDecreasePros": "0.00053477",
+        "netIncreaseWei": "0",
+        "netIncreasePros": "0.0",
         "spentWei": "534770000000000",
         "spentPros": "0.00053477",
         "toppedUpWei": "0",
         "toppedUpPros": "0.0",
-        "callsBefore": "6",
-        "callsAfter": "6",
+        "callsBefore": "66",
+        "callsAfter": "63",
         "statusAfter": "HEALTHY",
         "changed": true
       },
@@ -265,6 +364,10 @@
         "afterPros": "0.0",
         "deltaWei": "0",
         "deltaPros": "0.0",
+        "netDecreaseWei": "0",
+        "netDecreasePros": "0.0",
+        "netIncreaseWei": "0",
+        "netIncreasePros": "0.0",
         "spentWei": "0",
         "spentPros": "0.0",
         "toppedUpWei": "0",
@@ -280,11 +383,13 @@
         "severity": "WARNING",
         "code": "VAULT_NEAR_ESTIMATED_WATER_LEVEL",
         "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
-        "message": "Vault locked balance (409.988284 PROS) has thin headroom (9.988284 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
+        "message": "Vault locked balance (409.988284989 PROS) has thin headroom (9.988284989 PROS) above estimated water level (400 PROS at 20.0 gwei cap).",
         "details": {
           "lockedWei": "409988284989000000000",
+          "requiredBalanceWei": "400000000000000000000",
           "estimatedWaterLevelWei": "400000000000000000000",
-          "headroomWei": "9988284989000000000"
+          "headroomWei": "9988284989000000000",
+          "thresholdBasis": "ESTIMATED_PROTOCOL"
         }
       },
       {
@@ -298,6 +403,7 @@
         }
       }
     ],
-    "evidenceNote": "ChallengeSponsor remainingBudgetWei verified at stated block heights #34873605 (0x2142105) and #34890769 (0x2146411) [span: 17164 blocks]."
+    "accountingNote": "Block-pinned state diff measures net remainingBudgetWei change (after - before). Gross quota spending can exceed net decrease if BudgetToppedUp or BudgetGranted occurred within the block window.",
+    "evidenceNote": "ChallengeSponsor remainingBudgetWei verified at stated block heights #34884997 (0x2144d85) and #34890245 (0x2146205) [span: 5248 blocks]."
   }
 }

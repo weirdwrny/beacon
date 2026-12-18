@@ -19,11 +19,21 @@
     },
     "whoPaid": {
       "party": "SENDER",
+      "confidence": "CONFIRMED",
       "label": "Sender (0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40)",
       "verifiedByBalanceDelta": true,
+      "evidenceSources": [
+        "tx_type_standard_0x2",
+        "receipt_status_success",
+        "sole_tx_block_balance_delta"
+      ],
+      "conflictingEvidence": [],
       "senderBalanceDeltaWei": "-29950000000000",
       "senderBalanceDeltaPros": "-0.00002995",
       "senderDeltaSource": "adjacent_block_state",
+      "senderDeltaScope": "sole_tx_in_block",
+      "sameBlockOtherTxCount": 0,
+      "balanceDeltaCaveat": null,
       "txValueWei": "0",
       "txValuePros": "0.0"
     },
@@ -51,9 +61,18 @@
       "quotaOverheadWei": null,
       "quotaOverheadPros": null,
       "quotaBurnedOnRevert": false,
-      "decodedLogs": []
+      "decodedLogs": [],
+      "malformedLogs": []
     },
     "failure": null,
-    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+    "replayDiagnostics": {
+      "performed": false,
+      "targetRevertReplay": null,
+      "challengePolicyReplay": null,
+      "disclaimer": "Historical eth_call / checkPayment replays are supplementary diagnostics against prior block state and are not original execution trace proof."
+    },
+    "limitations": [],
+    "remediation": null,
+    "attributionRuleNote": "Attributed from transaction-specific evidence (0x53 receipt status, verified Payer logs) and isolated sender balance deltas adjusted for tx value — never from shared Vault deltas alone or ambiguous zero net block deltas."
   }
 }

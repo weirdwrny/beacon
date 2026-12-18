@@ -19,11 +19,22 @@
     },
     "whoPaid": {
       "party": "SENDER",
+      "confidence": "CONFIRMED",
       "label": "Sender (0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1)",
       "verifiedByBalanceDelta": true,
+      "evidenceSources": [
+        "tx_type_0x53",
+        "receipt_status_reverted",
+        "sole_tx_block_balance_delta",
+        "historical_check_payment_replay"
+      ],
+      "conflictingEvidence": [],
       "senderBalanceDeltaWei": "-29120000000000",
       "senderBalanceDeltaPros": "-0.00002912",
       "senderDeltaSource": "adjacent_block_state",
+      "senderDeltaScope": "sole_tx_in_block",
+      "sameBlockOtherTxCount": 0,
+      "balanceDeltaCaveat": null,
       "txValueWei": "0",
       "txValuePros": "0.0"
     },
@@ -43,7 +54,7 @@
     },
     "quota": {
       "sponsorApproved": false,
-      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "sponsorDecisionSource": "sole_tx_block_sender_paid_gas",
       "reservedWei": null,
       "reservedPros": null,
       "remainingWei": null,
@@ -51,13 +62,15 @@
       "quotaOverheadWei": null,
       "quotaOverheadPros": null,
       "quotaBurnedOnRevert": false,
-      "decodedLogs": []
+      "decodedLogs": [],
+      "malformedLogs": []
     },
     "failure": {
       "category": "SPONSOR_DECLINED_POLICY",
       "sponsorApproved": false,
-      "sponsorDecisionSource": "sender_paid_gas_on_decline",
+      "sponsorDecisionSource": "sole_tx_block_sender_paid_gas",
       "policyDeclineReason": "InsufficientBudget",
+      "policyDeclineSource": "historical_replay",
       "challengeReplayDecision": {
         "blockNumber": "34886003",
         "decisionIndex": 9,
@@ -66,8 +79,23 @@
         "remainingWei": "0"
       },
       "revert": null,
-      "explanation": "Sponsor declined in willPay (0x1e0cf379); willPay state rolled back and target did not run. ChallengeSponsor policy reason: InsufficientBudget (Sender remainingBudgetWei is zero or less than gasLimit * maxFeePerGas.). Sender paid 0.000029 PROS up to the decline and consumed nonce."
+      "revertSource": null,
+      "explanation": "Sponsor declined in willPay (0x1e0cf379); willPay state rolled back and target did not run. Historical checkPayment replay at #34886003 suggests: ChallengeSponsor.InsufficientBudget (Sender remainingBudgetWei is zero or less than gasLimit * maxFeePerGas.). Sender paid 0.00002912 PROS up to the decline and consumed nonce."
     },
-    "attributionRuleNote": "Attributed from receipt type (0x53), gasUsed * effectiveGasPrice, sender balance delta (adjusted for tx value), and per-tx Payer logs — never from shared Vault deltas alone."
+    "replayDiagnostics": {
+      "performed": true,
+      "targetRevertReplay": null,
+      "challengePolicyReplay": {
+        "blockNumber": "34886003",
+        "decisionIndex": 9,
+        "decision": "InsufficientBudget",
+        "reserveWei": "1500000000000000",
+        "remainingWei": "0"
+      },
+      "disclaimer": "Historical eth_call / checkPayment replays are supplementary diagnostics against prior block state and are not original execution trace proof."
+    },
+    "limitations": [],
+    "remediation": "Run BeaconPreflightGuard before broadcasting to surface sponsor policy declines before consuming sender nonce and gas.",
+    "attributionRuleNote": "Attributed from transaction-specific evidence (0x53 receipt status, verified Payer logs) and isolated sender balance deltas adjusted for tx value — never from shared Vault deltas alone or ambiguous zero net block deltas."
   }
 }
