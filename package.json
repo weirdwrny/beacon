@@ -1,8 +1,8 @@
 {
-  "name": "pharos-sponsored-tx-challenge-starter-kit",
+  "name": "beacon",
   "version": "1.0.0",
   "private": true,
-  "description": "Starter kit for the Pharos Atlantic Sponsored Transaction Quota Protection Challenge",
+  "description": "Beacon: preflight guard, receipt parser, and sponsor pool monitor for Pharos 0x53 sponsored transactions (Track 2)",
   "type": "module",
   "engines": {
     "node": ">=18.18.0"

@@ -53,7 +53,7 @@ All snapshots and preflight verdicts below were captured strictly read-only (`re
 
 ## 3. Confirmed On-Chain Control & Boundary Evidence (Pharos Atlantic `688689`)
 
-Both [`challenge:01 -- --broadcast`](evidence/challenge-01-isolation.json) (`verdict.allPassed: true`) and [`challenge:02 -- --broadcast`](evidence/challenge-02-ledger-forensics.json) (`verdict.allPassed: true`) completed on Atlantic, producing **5 unique confirmed transactions** (with Account B's clean control reused from [`evidence/b-control.json`](evidence/b-control.json)). Every transaction was independently parsed via `npm.cmd run beacon:parse`.
+Both [`challenge:01 -- --broadcast`](evidence/challenge-01-isolation.json) (`verdict.allPassed: true`) and [`challenge:02 -- --broadcast`](evidence/challenge-02-ledger-forensics.json) (`verdict.allPassed: true`) completed on Atlantic, producing **5 unique confirmed transactions** (with Account B's clean control reused from [`evidence/b-control.json`](evidence/b-control.json)). Every transaction was independently parsed via `npm run beacon:parse`.
 
 ### 3.1 Mandatory Account B Clean Control
 
@@ -91,7 +91,7 @@ Both [`challenge:01 -- --broadcast`](evidence/challenge-01-isolation.json) (`ver
 
 - **Before Block**: `#34884997` (`0x2144d85`) — pre-broadcast post-grant snapshot ([`pool-monitor-before.json`](tracks/02-preflight-guard/proofs/pool-monitor-before.json))
 - **After Block**: `#34890245` (`0x2146205`) — post-broadcast state across all 5 confirmed transactions (`blockSpan: 5,248` blocks)
-- **Command**: `npm.cmd run beacon:diff -- --before-block 34884997 --out tracks/02-preflight-guard/proofs/pool-monitor-diff.json`
+- **Command**: `npm run beacon:diff -- --before-block 34884997 --out tracks/02-preflight-guard/proofs/pool-monitor-diff.json`
 - **Saved Diff Proof**: [`tracks/02-preflight-guard/proofs/pool-monitor-diff.json`](tracks/02-preflight-guard/proofs/pool-monitor-diff.json)
 
 | Slot / Pool | Address | Before (`#34884997`) | After (`#34890245`) | Exact Delta (`wei` / `PROS`) | Status & Notes |
