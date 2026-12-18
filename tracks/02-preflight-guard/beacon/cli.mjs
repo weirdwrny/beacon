@@ -13,6 +13,7 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ethers } from 'ethers';
 import {
   listConfiguredAccounts,
@@ -20,6 +21,7 @@ import {
 } from '../../../lib/env_and_rpc.mjs';
 import {
   BeaconPreflightGuard,
+  DEFAULT_PUBLIC_ACCOUNTS,
   DiagnosticReceiptParser,
   SponsorPoolMonitor,
   createBeaconRpc,
@@ -29,7 +31,21 @@ import {
   toJsonSafe,
 } from './index.mjs';
 
-function parseCliArgs(argv) {
+const BOOLEAN_FLAGS = new Set(['help', 'json', 'ping', 'strict', 'no-trace', 'no-replay']);
+const BOOLEAN_TOKEN_RE = /^(?:true|false|1|0|yes|no|on|off)$/i;
+
+export function parseBooleanFlag(raw, defaultValue = false, flagName = '') {
+  if (raw === undefined) return defaultValue;
+  if (typeof raw === 'boolean') return raw;
+  const normalized = String(raw).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'off', ''].includes(normalized)) return false;
+  throw new Error(
+    `Invalid boolean value for ${flagName ? `--${flagName}` : 'flag'}: "${raw}" (expected true or false).`
+  );
+}
+
+export function parseCliArgs(argv) {
   const positionals = [];
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -40,11 +56,24 @@ function parseCliArgs(argv) {
     if (token.startsWith('--')) {
       const eq = token.indexOf('=');
       if (eq !== -1) {
-        flags[token.slice(2, eq)] = token.slice(eq + 1);
+        const key = token.slice(2, eq);
+        const val = token.slice(eq + 1);
+        flags[key] = BOOLEAN_FLAGS.has(key) ? parseBooleanFlag(val, false, key) : val;
       } else {
         const key = token.slice(2);
+        if (key === 'no-strict') {
+          flags.strict = false;
+          continue;
+        }
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
+        if (BOOLEAN_FLAGS.has(key)) {
+          if (next !== undefined && !next.startsWith('--') && BOOLEAN_TOKEN_RE.test(next)) {
+            flags[key] = parseBooleanFlag(next, true, key);
+            i += 1;
+          } else {
+            flags[key] = true;
+          }
+        } else if (next !== undefined && !next.startsWith('--')) {
           flags[key] = next;
           i += 1;
         } else {
@@ -129,15 +158,51 @@ function resolveAddressAlias(value, config, kind) {
   return ethers.getAddress(value);
 }
 
-function resolveAccountsList(accountsFlag) {
-  const configured = listConfiguredAccounts();
-  const bySlot = new Map(configured.map((a) => [a.slot.toUpperCase(), a]));
+function buildAccountSlotMap(config = null, configuredAccounts = null) {
+  const bySlot = new Map();
+
+  // 1. Keyless public defaults (from SUBMISSION_PROOF.md) so read-only commands work without .env
+  for (const [slot, address] of Object.entries(DEFAULT_PUBLIC_ACCOUNTS)) {
+    bySlot.set(slot.toUpperCase(), {
+      slot: slot.toUpperCase(),
+      address: ethers.getAddress(address),
+      source: 'default_public',
+    });
+  }
+
+  // 2. Optional config.defaultAccounts overrides
+  if (config?.defaultAccounts && typeof config.defaultAccounts === 'object') {
+    for (const [slot, address] of Object.entries(config.defaultAccounts)) {
+      if (typeof address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(address.trim())) {
+        bySlot.set(slot.toUpperCase(), {
+          slot: slot.toUpperCase(),
+          address: ethers.getAddress(address.trim()),
+          source: 'config_default',
+        });
+      }
+    }
+  }
+
+  // 3. Configured .env private-key slots take precedence when present
+  const configured = configuredAccounts ?? listConfiguredAccounts();
+  for (const acc of configured) {
+    bySlot.set(acc.slot.toUpperCase(), {
+      slot: acc.slot.toUpperCase(),
+      address: ethers.getAddress(acc.address),
+      source: 'env_wallet',
+    });
+  }
+
+  return bySlot;
+}
+
+export function resolveAccountsList(accountsFlag, config = null, configuredAccounts = null) {
+  const bySlot = buildAccountSlotMap(config, configuredAccounts);
 
   if (!accountsFlag) {
     const abc = ['A', 'B', 'C'].filter((s) => bySlot.has(s)).map((s) => bySlot.get(s));
     if (abc.length > 0) return abc;
-    if (configured.length > 0) return configured;
-    throw new Error('No accounts specified and no wallet slots configured in .env. Pass --accounts 0x...,0x...');
+    return Array.from(bySlot.values());
   }
 
   return String(accountsFlag)
@@ -150,23 +215,22 @@ function resolveAccountsList(accountsFlag) {
         return bySlot.get(upper);
       }
       if (/^0x[0-9a-fA-F]{40}$/.test(token)) {
-        return { slot: null, address: ethers.getAddress(token) };
+        return { slot: null, address: ethers.getAddress(token), source: 'cli_flag' };
       }
       throw new Error(`Unknown account slot or invalid address: "${token}"`);
     });
 }
 
-function resolveSenderAddress(flags) {
+export function resolveSenderAddress(flags, config = null, configuredAccounts = null) {
   if (flags.sender) {
-    return { slot: null, address: ethers.getAddress(flags.sender) };
+    return { slot: null, address: ethers.getAddress(flags.sender), source: 'cli_flag' };
   }
-  const configured = listConfiguredAccounts();
+  const bySlot = buildAccountSlotMap(config, configuredAccounts);
   const desiredSlot = String(flags.account || 'A').toUpperCase();
-  const match = configured.find((a) => a.slot.toUpperCase() === desiredSlot);
+  const match = bySlot.get(desiredSlot);
   if (match) return match;
-  if (!flags.account && configured.length > 0) return configured[0];
   throw new Error(
-    `Account slot "${desiredSlot}" is not configured in .env. Pass --sender 0x... or configure PRIVATE_KEY_${desiredSlot}.`
+    `Account slot "${desiredSlot}" is not configured in .env and has no default public address. Pass --sender 0x... or configure PRIVATE_KEY_${desiredSlot}.`
   );
 }
 
@@ -284,7 +348,10 @@ function formatParseHuman(report) {
   lines.push('');
   lines.push('--- Who Paid Gas ---');
   lines.push(`Fee Bearer:   ${whoPaid.party} — ${whoPaid.label}`);
-  lines.push(`Sender Delta: ${whoPaid.senderBalanceDeltaWei !== null ? formatPros(whoPaid.senderBalanceDeltaWei) : 'unavailable'} (source: ${whoPaid.senderDeltaSource})`);
+  lines.push(`Sender Delta: ${whoPaid.senderBalanceDeltaWei !== null ? formatPros(whoPaid.senderBalanceDeltaWei) : 'unavailable'} (source: ${whoPaid.senderDeltaSource}${whoPaid.senderDeltaScope ? `, scope: ${whoPaid.senderDeltaScope}` : ''})`);
+  if (whoPaid.balanceDeltaCaveat) {
+    lines.push(`Delta Note:   ${whoPaid.balanceDeltaCaveat}`);
+  }
   lines.push(`Tx Value:     ${formatPros(whoPaid.txValueWei)}`);
 
   lines.push('');
@@ -309,6 +376,9 @@ function formatParseHuman(report) {
     if (quota.quotaBurnedOnRevert) {
       lines.push('Revert Burn:  YES — approved willPay quota deduction survived target revert');
     }
+    if (Array.isArray(quota.malformedLogs) && quota.malformedLogs.length > 0) {
+      lines.push(`MalformedLog: ${quota.malformedLogs.length} malformed payer log(s) skipped safely`);
+    }
   }
 
   if (failure) {
@@ -332,7 +402,10 @@ function formatMonitorHuman(snap) {
   lines.push(`=== Beacon Sponsor Pool Monitor (Block #${snap.blockNumber} / ${snap.blockTag}) ===`);
   lines.push(`Sponsor:      ${snap.sponsorAddress}`);
   lines.push(`Captured At:  ${snap.capturedAt}`);
-  lines.push(`Call Reserve: ${formatPros(snap.reservePerCallWei)} per call (estimate basis)`);
+  const basisNote = snap.reserveBasis
+    ? `${snap.reserveBasis.gasLimit} gas @ ${snap.reserveBasis.gasPriceGwei ?? 'n/a'} gwei, source: ${snap.reserveBasis.source}`
+    : 'estimate basis';
+  lines.push(`Call Reserve: ${formatPros(snap.reservePerCallWei)} per call (${basisNote})`);
 
   lines.push('');
   lines.push('--- Vault & Policy Health ---');
@@ -344,12 +417,12 @@ function formatMonitorHuman(snap) {
 
   lines.push('');
   lines.push('--- Account Budgets ---');
-  const header = `${padRight('Slot', 6)} ${padRight('Address', 44)} ${padRight('Granted', 9)} ${padRight('Remaining', 18)} ${padRight('~Calls', 8)} Status`;
+  const header = `${padRight('Slot', 6)} ${padRight('Address', 44)} ${padRight('Granted', 9)} ${padRight('Remaining', 20)} ${padRight('~Calls', 8)} Status`;
   lines.push(header);
   lines.push('-'.repeat(header.length + 12));
   for (const a of snap.accounts) {
     lines.push(
-      `${padRight(a.slot || '-', 6)} ${padRight(a.address, 44)} ${padRight(a.granted ? 'yes' : 'no', 9)} ${padRight(formatPros(a.remainingBudgetWei), 18)} ${padRight(a.callsAffordable !== null ? a.callsAffordable.toString() : 'n/a', 8)} ${a.status}`
+      `${padRight(a.slot || '-', 6)} ${padRight(a.address, 44)} ${padRight(a.granted ? 'yes' : 'no', 9)} ${padRight(formatPros(a.remainingBudgetWei), 20)} ${padRight(a.callsAffordable !== null ? a.callsAffordable.toString() : 'n/a', 8)} ${a.status}`
     );
   }
 
@@ -375,12 +448,12 @@ function formatDiffHuman(diff) {
 
   lines.push('');
   lines.push('--- Account Budget Deltas ---');
-  const header = `${padRight('Slot', 6)} ${padRight('Address', 44)} ${padRight('Before', 16)} ${padRight('After', 16)} ${padRight('Delta', 16)} Status`;
+  const header = `${padRight('Slot', 6)} ${padRight('Address', 44)} ${padRight('Before', 20)} ${padRight('After', 20)} ${padRight('Delta', 20)} Status`;
   lines.push(header);
   lines.push('-'.repeat(header.length + 12));
   for (const a of diff.accountDiffs) {
     lines.push(
-      `${padRight(a.slot || '-', 6)} ${padRight(a.address, 44)} ${padRight(formatPros(a.beforeWei), 16)} ${padRight(formatPros(a.afterWei), 16)} ${padRight(formatPros(a.deltaWei), 16)} ${a.statusAfter || '-'}`
+      `${padRight(a.slot || '-', 6)} ${padRight(a.address, 44)} ${padRight(formatPros(a.beforeWei), 20)} ${padRight(formatPros(a.afterWei), 20)} ${padRight(formatPros(a.deltaWei), 20)} ${a.statusAfter || '-'}`
     );
   }
 
@@ -420,14 +493,17 @@ async function run() {
 
   try {
     if (command === 'preflight') {
-      const senderInfo = resolveSenderAddress(flags);
+      const senderInfo = resolveSenderAddress(flags, config);
       const payer = resolveAddressAlias(flags.payer || 'challenge', config, 'payer');
       const to = resolveAddressAlias(flags.to || 'reference', config, 'to');
+      const usePing = parseBooleanFlag(flags.ping, false, 'ping');
+      const outputJson = parseBooleanFlag(flags.json, false, 'json');
+      const strictMode = parseBooleanFlag(flags.strict, false, 'strict');
 
       let data = flags.data ? ethers.hexlify(flags.data) : null;
       let callSummary = 'raw calldata';
       if (!data) {
-        if (flags.ping) {
+        if (usePing) {
           data = referenceAppIface.encodeFunctionData('ping', []);
           callSummary = 'ReferenceApp.ping()';
         } else {
@@ -484,7 +560,7 @@ async function run() {
 
       await maybeWriteOutput(flags.out, payload);
 
-      if (flags.json) {
+      if (outputJson) {
         console.log(toJsonSafe(payload));
       } else {
         console.log(
@@ -505,7 +581,7 @@ async function run() {
         }
       }
 
-      if (flags.strict && !verdict.allowed) {
+      if (strictMode && !verdict.allowed) {
         process.exitCode = 1;
       }
       return;
@@ -517,9 +593,13 @@ async function run() {
         throw new Error('Provide a valid 32-byte transaction hash: beacon:parse -- <0x_tx_hash>');
       }
 
+      const noTrace = parseBooleanFlag(flags['no-trace'], false, 'no-trace');
+      const noReplay = parseBooleanFlag(flags['no-replay'], false, 'no-replay');
+      const outputJson = parseBooleanFlag(flags.json, false, 'json');
+
       const parser = new DiagnosticReceiptParser(rpc, config, {
-        enableTrace: !flags['no-trace'],
-        enableRevertReplay: !flags['no-replay'],
+        enableTrace: !noTrace,
+        enableRevertReplay: !noReplay,
       });
       const report = await parser.parseTxHash(txHash);
       const payload = {
@@ -530,7 +610,7 @@ async function run() {
 
       await maybeWriteOutput(flags.out, payload);
 
-      if (flags.json) {
+      if (outputJson) {
         console.log(toJsonSafe(payload));
       } else {
         console.log(formatParseHuman(report));
@@ -542,7 +622,8 @@ async function run() {
     }
 
     if (command === 'monitor') {
-      const accounts = resolveAccountsList(flags.accounts);
+      const accounts = resolveAccountsList(flags.accounts, config);
+      const outputJson = parseBooleanFlag(flags.json, false, 'json');
       const monitor = new SponsorPoolMonitor(rpc, config, {
         ...(flags.sponsor ? { sponsorAddress: flags.sponsor } : {}),
         ...(flags['low-pros'] !== undefined ? { lowBudgetWei: ethers.parseEther(String(flags['low-pros'])) } : {}),
@@ -567,7 +648,7 @@ async function run() {
 
       await maybeWriteOutput(flags.out, payload);
 
-      if (flags.json) {
+      if (outputJson) {
         console.log(toJsonSafe(payload));
       } else {
         console.log(formatMonitorHuman(snapshot));
@@ -582,7 +663,8 @@ async function run() {
       if (flags['before-block'] === undefined) {
         throw new Error('diff requires --before-block <number> (and optional --after-block <number|latest>).');
       }
-      const accounts = resolveAccountsList(flags.accounts);
+      const accounts = resolveAccountsList(flags.accounts, config);
+      const outputJson = parseBooleanFlag(flags.json, false, 'json');
       const monitor = new SponsorPoolMonitor(rpc, config, {
         ...(flags.sponsor ? { sponsorAddress: flags.sponsor } : {}),
         ...(flags['low-pros'] !== undefined ? { lowBudgetWei: ethers.parseEther(String(flags['low-pros'])) } : {}),
@@ -609,7 +691,7 @@ async function run() {
 
       await maybeWriteOutput(flags.out, payload);
 
-      if (flags.json) {
+      if (outputJson) {
         console.log(toJsonSafe(payload));
       } else {
         console.log(formatDiffHuman(comparison.diff));
@@ -626,7 +708,14 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error(`[Beacon Error] ${err?.message || err}`);
-  process.exitCode = 1;
-});
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]).toLowerCase() ===
+    path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+
+if (isMainModule) {
+  run().catch((err) => {
+    console.error(`[Beacon Error] ${err?.message || err}`);
+    process.exitCode = 1;
+  });
+}

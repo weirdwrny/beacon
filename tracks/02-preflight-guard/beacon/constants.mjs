@@ -32,6 +32,15 @@ export const ATLANTIC_ESTIMATED_WATER_LEVEL_GAS = 20_000_000_000n;
 // so near-zero-balance senders are not rejected before willPay runs (per SKILL.md).
 export const PRICED_ETH_CALL_BALANCE_OVERRIDE = '0xde0b6b3a7640000';
 
+// Public Atlantic read-only fallback addresses (from SUBMISSION_PROOF.md) so read-only
+// CLI commands (`beacon:monitor`, `beacon:diff`, `beacon:preflight`) work on a fresh clone
+// without requiring private keys in `.env`.
+export const DEFAULT_PUBLIC_ACCOUNTS = Object.freeze({
+  A: '0xCb296e9093Ad6C925b3b2ca53b54f262B5C01e40',
+  B: '0x53669548183cBbAec90c1359eCd57fB656EBc80B',
+  C: '0x08C99d15FcfE8DE28837522CEa4f45e28748d2c1',
+});
+
 export const sponsorIface = new ethers.Interface([
   `function willPay(${PAYMENT_CONTEXT_TUPLE} ctx) returns (bool)`,
   'function registry() view returns (address)',
@@ -84,6 +93,11 @@ export const PREFLIGHT_REASON = Object.freeze({
   ALLOWED: 'ALLOWED',
   INVALID_SENDER: 'INVALID_SENDER',
   INVALID_PAYER: 'INVALID_PAYER',
+  INVALID_TARGET: 'INVALID_TARGET',
+  INVALID_VALUE: 'INVALID_VALUE',
+  INVALID_DATA: 'INVALID_DATA',
+  INVALID_PAYER_DATA: 'INVALID_PAYER_DATA',
+  INVALID_TX_PARAM: 'INVALID_TX_PARAM',
   PAYER_HAS_NO_CODE: 'PAYER_HAS_NO_CODE',
   SENDER_NOT_ACTIVATED: 'SENDER_NOT_ACTIVATED',
   SPONSOR_WITHDRAW_PENDING: 'SPONSOR_WITHDRAW_PENDING',
@@ -339,15 +353,21 @@ export function toJsonSafe(value) {
 
 /**
  * Formats a wei BigInt into a clean PROS string with explicit unit.
+ * Preserves precision for small settled fees (e.g. 0.000034266 PROS) and never
+ * silently rounds non-zero wei amounts down to "0 PROS".
  */
-export function formatPros(wei, decimals = 6) {
+export function formatPros(wei, decimals = 9) {
   if (wei === null || wei === undefined) return 'n/a';
-  const sign = wei < 0n ? '-' : '';
-  const abs = wei < 0n ? -wei : wei;
+  const value = BigInt(wei);
+  const sign = value < 0n ? '-' : '';
+  const abs = value < 0n ? -value : value;
+  if (abs === 0n) return '0 PROS';
   const full = ethers.formatEther(abs);
   const [whole, frac = ''] = full.split('.');
   if (!frac || /^0+$/.test(frac)) return `${sign}${whole} PROS`;
-  const trimmed = frac.slice(0, decimals).replace(/0+$/, '');
+  const leadingZeros = frac.match(/^0*/)[0].length;
+  const precision = whole === '0' ? Math.max(decimals, leadingZeros + 6) : decimals;
+  const trimmed = frac.slice(0, precision).replace(/0+$/, '');
   return trimmed ? `${sign}${whole}.${trimmed} PROS` : `${sign}${whole} PROS`;
 }
 

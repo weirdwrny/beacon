@@ -35,7 +35,7 @@ Beacon closes that gap in two stages:
 | **Kata 01 — Identity & Call Isolation** | `allPassed: true` | [`evidence/challenge-01-isolation.json`](./evidence/challenge-01-isolation.json) |
 | **Kata 02 — Revert & Ledger Forensics** | `allPassed: true` | [`evidence/challenge-02-ledger-forensics.json`](./evidence/challenge-02-ledger-forensics.json) |
 | **Live On-Chain Transactions** | 5 / 5 confirmed | [`SUBMISSION_PROOF.md`](./SUBMISSION_PROOF.md) |
-| **Unit & Integration Suite** | 11 / 11 passing | [`tracks/02-preflight-guard/test/beacon.test.mjs`](./tracks/02-preflight-guard/test/beacon.test.mjs) |
+| **Unit Tests** | 17 / 17 passing | [`tracks/02-preflight-guard/test/beacon.test.mjs`](./tracks/02-preflight-guard/test/beacon.test.mjs) |
 
 ---
 
@@ -46,7 +46,7 @@ git clone https://github.com/weirdwrny/beacon.git
 cd beacon
 npm install
 
-# Run Beacon's 11-test suite & starter kit self-check (no private keys required)
+# Run Beacon's unit test suite & starter kit self-check (no private keys required)
 npm run beacon:test
 npm run selfcheck
 ```

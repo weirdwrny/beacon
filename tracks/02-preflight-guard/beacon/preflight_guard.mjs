@@ -37,6 +37,54 @@ function isProbablyRpcOverrideOrFeeError(err) {
   );
 }
 
+function parseNonNegativeBigInt(raw, fallback = null) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: fallback };
+  }
+  if (typeof raw === 'boolean' || typeof raw === 'symbol') {
+    return { ok: false, value: null };
+  }
+  if (typeof raw === 'bigint') {
+    return raw >= 0n ? { ok: true, value: raw } : { ok: false, value: null };
+  }
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) {
+      return { ok: false, value: null };
+    }
+    return { ok: true, value: BigInt(raw) };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^(?:0x[0-9a-fA-F]+|[0-9]+)$/.test(trimmed)) {
+      return { ok: false, value: null };
+    }
+    try {
+      const parsed = BigInt(trimmed);
+      return parsed >= 0n ? { ok: true, value: parsed } : { ok: false, value: null };
+    } catch {
+      return { ok: false, value: null };
+    }
+  }
+  return { ok: false, value: null };
+}
+
+function parseHexBytes(raw, fallback = '0x') {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: fallback };
+  }
+  if (raw instanceof Uint8Array) {
+    return { ok: true, value: ethers.hexlify(raw) };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, value: null };
+  }
+  const trimmed = raw.trim();
+  if (!/^0x(?:[0-9a-fA-F]{2})*$/.test(trimmed)) {
+    return { ok: false, value: null };
+  }
+  return { ok: true, value: trimmed === '0x' ? '0x' : ethers.hexlify(trimmed) };
+}
+
 /**
  * Module 1 — Beacon Preflight Guard
  *
@@ -107,8 +155,18 @@ export class BeaconPreflightGuard {
     // -------------------------------------------------------------------------
     // Stage 1: Input validation, payer bytecode & sender activation
     // -------------------------------------------------------------------------
+    if (!txRequest || typeof txRequest !== 'object') {
+      return reject({
+        stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+        reasonCode: PREFLIGHT_REASON.INVALID_SENDER,
+        reason: 'Missing or malformed transaction request object.',
+        remediation: 'Pass a transaction request object containing sender, payer, to, data, and value.',
+      });
+    }
+
     let sender;
     try {
+      if (typeof txRequest.sender !== 'string') throw new Error('sender must be a string');
       sender = ethers.getAddress(txRequest.sender);
     } catch {
       return reject({
@@ -121,6 +179,7 @@ export class BeaconPreflightGuard {
 
     let payer;
     try {
+      if (typeof txRequest.payer !== 'string') throw new Error('payer must be a string');
       payer = ethers.getAddress(txRequest.payer);
     } catch {
       return reject({
@@ -140,10 +199,76 @@ export class BeaconPreflightGuard {
       });
     }
 
-    const to = txRequest.to ? ethers.getAddress(txRequest.to) : null;
-    const value = BigInt(txRequest.value ?? 0n);
-    const data = ethers.hexlify(txRequest.data ?? '0x');
-    const payerData = ethers.hexlify(txRequest.payerData ?? '0x');
+    let to = null;
+    if (txRequest.to !== undefined && txRequest.to !== null && txRequest.to !== '') {
+      try {
+        if (typeof txRequest.to !== 'string') throw new Error('to must be a string');
+        to = ethers.getAddress(txRequest.to);
+      } catch {
+        return reject({
+          stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+          reasonCode: PREFLIGHT_REASON.INVALID_TARGET,
+          reason: 'Invalid target (to) address.',
+          remediation: 'Provide a valid 20-byte checksummed or hex target address, or omit/null for contract creation.',
+        });
+      }
+    }
+
+    const parsedValue = parseNonNegativeBigInt(txRequest.value, 0n);
+    if (!parsedValue.ok) {
+      return reject({
+        stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+        reasonCode: PREFLIGHT_REASON.INVALID_VALUE,
+        reason: 'Invalid transaction value (expected a non-negative integer in wei).',
+        remediation: 'Provide value as a non-negative integer or hex quantity in wei (e.g. 0n or "0").',
+      });
+    }
+    const value = parsedValue.value;
+
+    const parsedData = parseHexBytes(txRequest.data, '0x');
+    if (!parsedData.ok) {
+      return reject({
+        stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+        reasonCode: PREFLIGHT_REASON.INVALID_DATA,
+        reason: 'Invalid calldata (data) hex payload.',
+        remediation: 'Provide valid even-length 0x-prefixed hex bytes for data (e.g. "0x" or ABI-encoded calldata).',
+      });
+    }
+    const data = parsedData.value;
+
+    const parsedPayerData = parseHexBytes(txRequest.payerData, '0x');
+    if (!parsedPayerData.ok) {
+      return reject({
+        stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+        reasonCode: PREFLIGHT_REASON.INVALID_PAYER_DATA,
+        reason: 'Invalid payerData hex payload.',
+        remediation: 'Provide valid even-length 0x-prefixed hex bytes for payerData (e.g. "0x").',
+      });
+    }
+    const payerData = parsedPayerData.value;
+
+    const parsedNonce = parseNonNegativeBigInt(txRequest.nonce, null);
+    const parsedGasLimit = parseNonNegativeBigInt(txRequest.gasLimit, null);
+    const parsedMaxFee = parseNonNegativeBigInt(txRequest.maxFeePerGas, null);
+    const parsedMaxTip = parseNonNegativeBigInt(txRequest.maxPriorityFeePerGas, null);
+    const parsedEstimateCeiling = parseNonNegativeBigInt(txRequest.estimateGasCeiling, null);
+    const invalidNumeric = [
+      ['nonce', parsedNonce],
+      ['gasLimit', parsedGasLimit],
+      ['maxFeePerGas', parsedMaxFee],
+      ['maxPriorityFeePerGas', parsedMaxTip],
+      ['estimateGasCeiling', parsedEstimateCeiling],
+    ].find(([, parsed]) => !parsed.ok);
+
+    if (invalidNumeric) {
+      return reject({
+        stage: PREFLIGHT_STAGE.INPUT_AND_ACCOUNT,
+        reasonCode: PREFLIGHT_REASON.INVALID_TX_PARAM,
+        reason: `Invalid transaction parameter "${invalidNumeric[0]}" (expected a non-negative integer).`,
+        remediation: `Provide a valid non-negative integer for ${invalidNumeric[0]}.`,
+      });
+    }
+
     const payerKind = txRequest.payerKind ?? 'contract';
 
     const [latestNonceHex, pendingNonceHex, senderBalanceHex, payerCode] = await Promise.all([
@@ -156,7 +281,7 @@ export class BeaconPreflightGuard {
     const latestNonce = BigInt(latestNonceHex);
     const pendingNonce = BigInt(pendingNonceHex);
     const senderBalanceWei = BigInt(senderBalanceHex);
-    const nonce = txRequest.nonce !== undefined && txRequest.nonce !== null ? BigInt(txRequest.nonce) : pendingNonce;
+    const nonce = parsedNonce.value !== null ? parsedNonce.value : pendingNonce;
     const payerHasCode = typeof payerCode === 'string' && payerCode !== '0x' && payerCode.length > 2;
 
     checks.payerIsContract = payerHasCode;
@@ -209,17 +334,14 @@ export class BeaconPreflightGuard {
 
     const configuredMaxFee = ethers.parseUnits(String(this.config.gas.defaultMaxFeeGwei), 'gwei');
     const defaultTip = ethers.parseUnits(String(this.config.gas.defaultTipGwei), 'gwei');
-    const maxPriorityFeePerGas =
-      txRequest.maxPriorityFeePerGas !== undefined && txRequest.maxPriorityFeePerGas !== null
-        ? BigInt(txRequest.maxPriorityFeePerGas)
-        : defaultTip;
+    const maxPriorityFeePerGas = parsedMaxTip.value !== null ? parsedMaxTip.value : defaultTip;
 
     const floorFee = networkGasPrice > baseFeePerGas + maxPriorityFeePerGas
       ? networkGasPrice
       : baseFeePerGas + maxPriorityFeePerGas;
     const maxFeePerGas =
-      txRequest.maxFeePerGas !== undefined && txRequest.maxFeePerGas !== null
-        ? BigInt(txRequest.maxFeePerGas)
+      parsedMaxFee.value !== null
+        ? parsedMaxFee.value
         : configuredMaxFee >= floorFee
           ? configuredMaxFee
           : floorFee;
@@ -276,14 +398,13 @@ export class BeaconPreflightGuard {
     // -------------------------------------------------------------------------
     const isChallenge = isChallengeSponsor(this.config, payer);
     const estimateGasCeiling =
-      txRequest.estimateGasCeiling !== undefined && txRequest.estimateGasCeiling !== null
-        ? BigInt(txRequest.estimateGasCeiling)
+      parsedEstimateCeiling.value !== null
+        ? parsedEstimateCeiling.value
         : isChallenge
           ? await readChallengeGasCap(this.rpc, payer)
           : null;
 
-    const explicitGasLimit =
-      txRequest.gasLimit !== undefined && txRequest.gasLimit !== null ? BigInt(txRequest.gasLimit) : null;
+    const explicitGasLimit = parsedGasLimit.value;
 
     const sizingConfig = {
       ...this.config,

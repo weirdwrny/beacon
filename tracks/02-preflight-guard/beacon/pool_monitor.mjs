@@ -75,14 +75,17 @@ export class SponsorPoolMonitor {
     }
 
     const explicitBlock = parseBlockHeight(blockNumber);
+    const isHistoricalBlock = explicitBlock !== null;
     const pinnedBlock =
       explicitBlock !== null ? explicitBlock : BigInt(await this.rpc.call('eth_blockNumber', []));
     const blockTag = ethers.toQuantity(pinnedBlock);
 
     const normalizedAccounts = normalizeAccountEntries(accounts);
 
-    // Resolve per-call reserve basis (matches kit preflight default: fallbackGasLimit * effective maxFee)
-    const reservePerCallWei = await this._resolveReservePerCallWei();
+    // Resolve per-call reserve basis: for pinned historical blocks, derive from that block's
+    // baseFeePerGas (never live eth_gasPrice) and record the exact fee basis for reproducibility.
+    const reserveInfo = await this._resolveReserveBasis({ blockTag, isHistoricalBlock });
+    const reservePerCallWei = reserveInfo.reservePerCallWei;
 
     const [
       pausedRaw,
@@ -182,6 +185,16 @@ export class SponsorPoolMonitor {
       blockTag,
       reservePerCallWei,
       reservePerCallPros: ethers.formatEther(reservePerCallWei),
+      reserveBasis: {
+        gasLimit: reserveInfo.gasLimit,
+        gasPriceWei: reserveInfo.gasPriceWei,
+        gasPriceGwei:
+          reserveInfo.gasPriceWei !== null ? ethers.formatUnits(reserveInfo.gasPriceWei, 'gwei') : null,
+        blockBaseFeeWei: reserveInfo.blockBaseFeeWei,
+        blockBaseFeeGwei:
+          reserveInfo.blockBaseFeeWei !== null ? ethers.formatUnits(reserveInfo.blockBaseFeeWei, 'gwei') : null,
+        source: reserveInfo.source,
+      },
       vault,
       accounts: accountStates,
       warnings,
@@ -280,6 +293,8 @@ export class SponsorPoolMonitor {
       afterBlock,
       afterBlockTag: afterSnapshot.blockTag,
       blockSpan,
+      reserveBasisBefore: beforeSnapshot.reserveBasis ?? null,
+      reserveBasisAfter: afterSnapshot.reserveBasis ?? null,
       vaultDelta: {
         beforeLockedWei: beforeVaultLocked,
         beforeLockedPros: ethers.formatEther(beforeVaultLocked),
@@ -317,24 +332,97 @@ export class SponsorPoolMonitor {
     };
   }
 
-  async _resolveReservePerCallWei() {
-    if (this.explicitReservePerCallWei !== null) {
-      return this.explicitReservePerCallWei;
-    }
+  async _resolveReserveBasis({ blockTag, isHistoricalBlock }) {
     const fallbackGas = BigInt(this.config?.gas?.fallbackGasLimit ?? 150_000n);
+    if (this.explicitReservePerCallWei !== null) {
+      const impliedGasPriceWei = fallbackGas > 0n ? this.explicitReservePerCallWei / fallbackGas : null;
+      return {
+        reservePerCallWei: this.explicitReservePerCallWei,
+        gasLimit: fallbackGas,
+        gasPriceWei: impliedGasPriceWei,
+        blockBaseFeeWei: null,
+        source: 'explicit_reserve_override',
+      };
+    }
+
     const configuredMaxFee = ethers.parseUnits(
       String(this.config?.gas?.defaultMaxFeeGwei ?? '1'),
       'gwei'
     );
-    let networkGasPrice = ethers.parseUnits('10', 'gwei');
+    const defaultTip = ethers.parseUnits(
+      String(this.config?.gas?.defaultTipGwei ?? '0'),
+      'gwei'
+    );
+
+    let blockBaseFeeWei = null;
+    try {
+      const block = await this.rpc.call('eth_getBlockByNumber', [blockTag, false]);
+      if (block?.baseFeePerGas !== undefined && block?.baseFeePerGas !== null) {
+        blockBaseFeeWei = BigInt(block.baseFeePerGas);
+      }
+    } catch {
+      // Historical header may be unavailable on some RPC providers.
+    }
+
+    if (isHistoricalBlock) {
+      if (blockBaseFeeWei !== null) {
+        const historicalFloor = blockBaseFeeWei + defaultTip;
+        const feeBasis = configuredMaxFee >= historicalFloor ? configuredMaxFee : historicalFloor;
+        const source =
+          configuredMaxFee > historicalFloor ? 'config_default_max_fee' : 'pinned_block_base_fee';
+        return {
+          reservePerCallWei: fallbackGas * feeBasis,
+          gasLimit: fallbackGas,
+          gasPriceWei: feeBasis,
+          blockBaseFeeWei,
+          source,
+        };
+      }
+      return {
+        reservePerCallWei: fallbackGas * configuredMaxFee,
+        gasLimit: fallbackGas,
+        gasPriceWei: configuredMaxFee,
+        blockBaseFeeWei: null,
+        source: 'config_default_max_fee_historical_fallback',
+      };
+    }
+
+    let networkGasPrice = null;
     try {
       const hex = await this.rpc.call('eth_gasPrice', []);
       networkGasPrice = BigInt(hex);
     } catch {
-      // Keep default 10 gwei estimate if gasPrice call unavailable.
+      // Keep baseFee or default 10 gwei estimate if gasPrice call unavailable.
     }
-    const feeBasis = configuredMaxFee >= networkGasPrice ? configuredMaxFee : networkGasPrice;
-    return fallbackGas * feeBasis;
+
+    const blockFloor = blockBaseFeeWei !== null ? blockBaseFeeWei + defaultTip : null;
+    let feeBasis;
+    let source;
+
+    if (networkGasPrice !== null) {
+      if (blockFloor !== null && blockFloor > networkGasPrice) {
+        feeBasis = configuredMaxFee >= blockFloor ? configuredMaxFee : blockFloor;
+        source = configuredMaxFee > blockFloor ? 'config_default_max_fee' : 'pinned_block_base_fee';
+      } else {
+        feeBasis = configuredMaxFee >= networkGasPrice ? configuredMaxFee : networkGasPrice;
+        source = configuredMaxFee > networkGasPrice ? 'config_default_max_fee' : 'live_eth_gas_price';
+      }
+    } else if (blockFloor !== null) {
+      feeBasis = configuredMaxFee >= blockFloor ? configuredMaxFee : blockFloor;
+      source = configuredMaxFee > blockFloor ? 'config_default_max_fee' : 'pinned_block_base_fee';
+    } else {
+      const fallbackPrice = ethers.parseUnits('10', 'gwei');
+      feeBasis = configuredMaxFee >= fallbackPrice ? configuredMaxFee : fallbackPrice;
+      source = configuredMaxFee >= fallbackPrice ? 'config_default_max_fee' : 'fallback_10_gwei';
+    }
+
+    return {
+      reservePerCallWei: fallbackGas * feeBasis,
+      gasLimit: fallbackGas,
+      gasPriceWei: feeBasis,
+      blockBaseFeeWei,
+      source,
+    };
   }
 
   _classifyAccountStatus({ slot, granted, remainingBudgetWei, callsAffordable }) {

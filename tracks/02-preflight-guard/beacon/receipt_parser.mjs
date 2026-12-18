@@ -20,6 +20,79 @@ function toBigIntOrNull(value) {
   return BigInt(value);
 }
 
+function safeDecodePayerLogs(logs, payer) {
+  if (!payer || !Array.isArray(logs)) {
+    return { sponsorLogs: [], malformedLogs: [] };
+  }
+  const payerLower = payer.toLowerCase();
+  const sponsorLogs = [];
+  const malformedLogs = [];
+
+  for (let i = 0; i < logs.length; i += 1) {
+    const log = logs[i];
+    if (!log || typeof log !== 'object' || typeof log.address !== 'string') {
+      continue;
+    }
+    if (log.address.toLowerCase() !== payerLower) {
+      continue;
+    }
+    if (!Array.isArray(log.topics) || typeof log.data !== 'string') {
+      malformedLogs.push({
+        logIndex: log.logIndex ?? i,
+        address: log.address,
+        topic0: Array.isArray(log.topics) ? (log.topics[0] ?? null) : null,
+        error: 'Malformed log entry: missing topics array or hex data string.',
+      });
+      continue;
+    }
+    try {
+      const decoded = decodeSponsorLogs([log]);
+      sponsorLogs.push(...decoded);
+    } catch (err) {
+      malformedLogs.push({
+        logIndex: log.logIndex ?? i,
+        address: log.address,
+        topic0: typeof log.topics[0] === 'string' ? log.topics[0] : null,
+        error: String(err?.shortMessage || err?.message || err),
+      });
+    }
+  }
+
+  return { sponsorLogs, malformedLogs };
+}
+
+function summarizeBlockContext(block, txHash, sender) {
+  if (!block || typeof block !== 'object' || !Array.isArray(block.transactions)) {
+    return null;
+  }
+  const txHashLower = txHash ? String(txHash).toLowerCase() : null;
+  const senderLower = sender ? String(sender).toLowerCase() : null;
+  const txCount = block.transactions.length;
+  let otherSenderTxCount = 0;
+  let inspectedTxObjects = false;
+
+  for (const item of block.transactions) {
+    if (item && typeof item === 'object') {
+      inspectedTxObjects = true;
+      const itemHash = item.hash ? String(item.hash).toLowerCase() : null;
+      if (txHashLower && itemHash === txHashLower) continue;
+      const fromLower = typeof item.from === 'string' ? item.from.toLowerCase() : null;
+      const toLower = typeof item.to === 'string' ? item.to.toLowerCase() : null;
+      if (senderLower && (fromLower === senderLower || toLower === senderLower)) {
+        otherSenderTxCount += 1;
+      }
+    }
+  }
+
+  return {
+    txCount,
+    otherTxCount: Math.max(0, txCount - 1),
+    otherSenderTxCount: inspectedTxObjects ? otherSenderTxCount : null,
+    minerMatchesSender:
+      Boolean(senderLower) && typeof block.miner === 'string' && block.miner.toLowerCase() === senderLower,
+  };
+}
+
 /**
  * Module 2 — Beacon Diagnostic Receipt Parser
  *
@@ -36,6 +109,9 @@ export class DiagnosticReceiptParser {
     this.extraInterfaces = options.extraInterfaces ?? [];
     this.enableTrace = options.enableTrace ?? true;
     this.enableRevertReplay = options.enableRevertReplay ?? true;
+    // Non-standard `trace.sponsorWillPay` fields are disabled by default; opt in explicitly
+    // only when targeting a node known to emit that custom tracer extension.
+    this.allowCustomSponsorTrace = options.allowCustomSponsorTrace ?? false;
   }
 
   /**
@@ -80,20 +156,30 @@ export class DiagnosticReceiptParser {
     const statusSuccess = BigInt(receipt.status) === 1n;
 
     let adjacentSenderBalances = null;
+    let blockContext = options.blockContext ?? null;
     if (!options.prePostSnapshots && blockNum > 0n) {
-      try {
-        const [beforeHex, afterHex] = await Promise.all([
+      const [balRes, blockRes] = await Promise.allSettled([
+        Promise.all([
           this.rpc.call('eth_getBalance', [sender, ethers.toQuantity(blockNum - 1n)]),
           this.rpc.call('eth_getBalance', [sender, ethers.toQuantity(blockNum)]),
-        ]);
+        ]),
+        blockContext ? Promise.resolve(null) : this.rpc.call('eth_getBlockByNumber', [ethers.toQuantity(blockNum), true]),
+      ]);
+
+      if (balRes.status === 'fulfilled') {
+        const [beforeHex, afterHex] = balRes.value;
         adjacentSenderBalances = {
           beforeWei: BigInt(beforeHex),
           afterWei: BigInt(afterHex),
           beforeBlock: blockNum - 1n,
           afterBlock: blockNum,
         };
-      } catch {
+      } else {
         adjacentSenderBalances = { pruned: true };
+      }
+
+      if (!blockContext && blockRes.status === 'fulfilled' && blockRes.value) {
+        blockContext = summarizeBlockContext(blockRes.value, txHash, sender);
       }
     }
 
@@ -116,6 +202,7 @@ export class DiagnosticReceiptParser {
         receipt,
         prePostSnapshots: options.prePostSnapshots ?? null,
         adjacentSenderBalances,
+        blockContext,
         trace,
       });
 
@@ -201,6 +288,7 @@ export class DiagnosticReceiptParser {
       receipt,
       prePostSnapshots: options.prePostSnapshots ?? null,
       adjacentSenderBalances,
+      blockContext,
       trace,
       targetReplayError,
       challengeReplayDecision,
@@ -215,6 +303,7 @@ export class DiagnosticReceiptParser {
     receipt,
     prePostSnapshots = null,
     adjacentSenderBalances = null,
+    blockContext = null,
     trace = null,
     targetReplayError = null,
     challengeReplayDecision = null,
@@ -268,11 +357,8 @@ export class DiagnosticReceiptParser {
       senderDeltaSource = 'adjacent_block_state';
     }
 
-    // Decode all Payer policy logs emitted during willPay
-    const payerLogs = (receipt.logs || []).filter(
-      (log) => payer && log.address && log.address.toLowerCase() === payer.toLowerCase()
-    );
-    const sponsorLogs = decodeSponsorLogs(payerLogs);
+    // Decode all Payer policy logs emitted during willPay (defensive against malformed logs)
+    const { sponsorLogs, malformedLogs } = safeDecodePayerLogs(receipt.logs, payer);
     const matchingSenderLogs = sponsorLogs.filter(
       (log) => !log.sender || log.sender.toLowerCase() === sender.toLowerCase()
     );
@@ -303,15 +389,20 @@ export class DiagnosticReceiptParser {
         sponsorApproved = true;
         sponsorDecisionSource = 'successful_0x53_receipt';
       } else {
-        const willPayFrame = trace?.sponsorWillPay;
-        if (
-          willPayFrame &&
-          payer &&
-          willPayFrame.to?.toLowerCase() === payer.toLowerCase() &&
-          willPayFrame.input?.slice(0, 10).toLowerCase() === WILLPAY_SELECTOR
-        ) {
-          sponsorApproved = !willPayFrame.error && isCanonicalTrueReturn(willPayFrame.output ?? '');
-          sponsorDecisionSource = 'debug_trace';
+        if (this.allowCustomSponsorTrace) {
+          const willPayFrame = trace?.sponsorWillPay;
+          if (
+            willPayFrame &&
+            typeof willPayFrame === 'object' &&
+            payer &&
+            typeof willPayFrame.to === 'string' &&
+            willPayFrame.to.toLowerCase() === payer.toLowerCase() &&
+            typeof willPayFrame.input === 'string' &&
+            willPayFrame.input.slice(0, 10).toLowerCase() === WILLPAY_SELECTOR
+          ) {
+            sponsorApproved = !willPayFrame.error && isCanonicalTrueReturn(willPayFrame.output ?? '');
+            sponsorDecisionSource = 'custom_sponsor_trace';
+          }
         }
 
         if (sponsorApproved === null && matchingSenderLogs.length > 0) {
@@ -348,6 +439,42 @@ export class DiagnosticReceiptParser {
       }
     }
 
+    // Evaluate whether other transactions in the same block/window could affect sender balance delta
+    let senderDeltaScope = 'unavailable';
+    let sameBlockOtherTxCount = null;
+    let balanceDeltaCaveat = null;
+
+    if (senderDeltaWei !== null) {
+      if (senderDeltaSource === 'pre_post_snapshot') {
+        senderDeltaScope = 'snapshot_window_net_delta';
+        balanceDeltaCaveat =
+          'Pre/post snapshot sender balance delta spans a block window and could include other transactions affecting the sender balance.';
+      } else if (senderDeltaSource === 'adjacent_block_state') {
+        if (blockContext && typeof blockContext.txCount === 'number') {
+          sameBlockOtherTxCount = Math.max(0, blockContext.txCount - 1);
+          if (sameBlockOtherTxCount === 0 && !blockContext.minerMatchesSender) {
+            senderDeltaScope = 'sole_tx_in_block';
+            balanceDeltaCaveat = null;
+          } else if (sameBlockOtherTxCount === 0 && blockContext.minerMatchesSender) {
+            senderDeltaScope = 'block_coinbase_sender';
+            balanceDeltaCaveat =
+              'Sender matches block coinbase/miner; adjacent-block balance delta may include block fee rewards.';
+          } else {
+            senderDeltaScope = 'shared_block_net_delta';
+            const directNote =
+              typeof blockContext.otherSenderTxCount === 'number' && blockContext.otherSenderTxCount > 0
+                ? ` (${blockContext.otherSenderTxCount} directly referencing sender)`
+                : '';
+            balanceDeltaCaveat = `Block #${blockNumber ?? '?'} contains ${sameBlockOtherTxCount} other transaction(s)${directNote}; adjacent-block sender balance delta reflects net block-level change and may be affected by other same-block transactions.`;
+          }
+        } else {
+          senderDeltaScope = 'block_level_net_delta_unverified';
+          balanceDeltaCaveat =
+            'Adjacent-block sender balance delta reflects net balance change across the entire block; other transactions in the same block were not inspected and could affect the balance.';
+        }
+      }
+    }
+
     // Fee attribution (explicitly accounting for msg.value on successful txs)
     let party = 'UNCONFIRMED';
     let label = 'Unconfirmed (sender balance delta unavailable)';
@@ -357,18 +484,24 @@ export class DiagnosticReceiptParser {
       verifiedByBalanceDelta = true;
       const expectedIfPayerPaid = statusSuccess ? -txValueWei : 0n;
       const expectedIfSenderPaid = statusSuccess ? -(txValueWei + actualGasFeeWei) : -actualGasFeeWei;
+      const deltaQualifier =
+        senderDeltaScope === 'shared_block_net_delta'
+          ? ` (block-level delta; ${sameBlockOtherTxCount} other tx(s) in same block)`
+          : senderDeltaScope === 'block_coinbase_sender'
+            ? ' (block-level delta; sender is block miner)'
+            : '';
 
       if (senderDeltaWei === expectedIfPayerPaid && (isSponsored || actualGasFeeWei === 0n)) {
         party = 'PAYER';
         label = payer
-          ? `Payer (${payer}) via SponsorRegistry`
-          : 'No gas charge observed on sender';
+          ? `Payer (${payer}) via SponsorRegistry${deltaQualifier}`
+          : `No gas charge observed on sender${deltaQualifier}`;
       } else if (senderDeltaWei === expectedIfSenderPaid) {
         party = 'SENDER';
-        label = `Sender (${sender})`;
+        label = `Sender (${sender})${deltaQualifier}`;
       } else {
         party = 'MIXED';
-        label = `Mixed or concurrent sender balance delta (${formatPros(senderDeltaWei)})`;
+        label = `Mixed or concurrent sender balance delta (${formatPros(senderDeltaWei)})${deltaQualifier}`;
       }
     } else if (!isSponsored) {
       party = 'SENDER';
@@ -474,6 +607,9 @@ export class DiagnosticReceiptParser {
         senderBalanceDeltaWei: senderDeltaWei,
         senderBalanceDeltaPros: senderDeltaWei !== null ? ethers.formatEther(senderDeltaWei) : null,
         senderDeltaSource,
+        senderDeltaScope,
+        sameBlockOtherTxCount,
+        balanceDeltaCaveat,
         txValueWei,
         txValuePros: ethers.formatEther(txValueWei),
       },
@@ -502,6 +638,7 @@ export class DiagnosticReceiptParser {
         quotaOverheadPros: quotaOverheadWei !== null ? ethers.formatEther(quotaOverheadWei) : null,
         quotaBurnedOnRevert,
         decodedLogs: sponsorLogs,
+        malformedLogs,
       },
       failure,
       attributionRuleNote:

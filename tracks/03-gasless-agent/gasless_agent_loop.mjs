@@ -15,7 +15,7 @@ export async function runGaslessAgentAction({ rpc, config, agentWallet, payer, t
   const check = await guard.validateAndSign(agentWallet, { payer, to, data, value: 0n });
 
   if (!check.approved) {
-    if (check.reason === 'SENDER_NOT_ACTIVATED') {
+    if (check.reasonCode === 'SENDER_NOT_ACTIVATED') {
       return {
         stage: 'NEEDS_ONE_TIME_ACTIVATION',
         agent: agentWallet.address,
@@ -25,6 +25,7 @@ export async function runGaslessAgentAction({ rpc, config, agentWallet, payer, t
     return {
       stage: 'PREFLIGHT_ABORTED_NO_QUOTA_BURNED',
       agent: agentWallet.address,
+      reasonCode: check.reasonCode,
       reason: check.reason,
       detail: check.detail ?? null,
     };

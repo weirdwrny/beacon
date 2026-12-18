@@ -10,6 +10,7 @@ import {
   BeaconPreflightGuard,
   CANONICAL_FALSE_HEX,
   CANONICAL_TRUE_HEX,
+  DEFAULT_PUBLIC_ACCOUNTS,
   DiagnosticReceiptParser,
   PREFLIGHT_REASON,
   PREFLIGHT_STAGE,
@@ -19,6 +20,7 @@ import {
   WILLPAY_SELECTOR,
   createBeacon,
   decodeRevertData,
+  formatPros,
   isTransientRpcError,
   referenceAppIface,
   registryIface,
@@ -26,6 +28,13 @@ import {
   toJsonSafe,
   wrapRpcWithRetry,
 } from '../preflight_guard.mjs';
+import {
+  parseBooleanFlag,
+  parseCliArgs,
+  resolveAccountsList,
+  resolveSenderAddress,
+} from '../beacon/cli.mjs';
+import { runGaslessAgentAction } from '../../03-gasless-agent/gasless_agent_loop.mjs';
 
 const TEST_CONFIG = {
   network: {
@@ -843,4 +852,316 @@ test('RPC retry wrapper: retries transient timeouts on read-only calls, never re
   assert.equal(broadcastAttempts, 1);
   assert.equal(isTransientRpcError({ code: 'TIMEOUT', message: 'request timeout' }), true);
   assert.equal(isTransientRpcError({ code: 'CALL_EXCEPTION', message: 'execution reverted' }), false);
+});
+
+// ============================================================================
+// Regression Unit Tests — Precision, Keyless CLI, Input Validation, Reproducibility & Forensics
+// ============================================================================
+
+test('formatPros: preserves precision for small settled fees and non-zero wei amounts', () => {
+  assert.equal(formatPros(34_266_000_000_000n), '0.000034266 PROS');
+  assert.equal(formatPros(-27_399_000_000_000n), '-0.000027399 PROS');
+  assert.equal(formatPros(534_770_000_000_000n), '0.00053477 PROS');
+  assert.equal(formatPros(409_988_421_987_000_000_000n), '409.988421987 PROS');
+  assert.equal(formatPros(1n), '0.000000000000000001 PROS');
+  assert.equal(formatPros(0n), '0 PROS');
+  assert.equal(formatPros(10_000_000_000_000_000_000n), '10 PROS');
+});
+
+test('CLI: resolves keyless public A/B/C defaults and parses --strict=false cleanly', () => {
+  // Keyless fallback when no .env wallets are configured
+  const fallbackList = resolveAccountsList(undefined, TEST_CONFIG, []);
+  assert.deepEqual(
+    fallbackList.map((a) => [a.slot, a.address, a.source]),
+    [
+      ['A', DEFAULT_PUBLIC_ACCOUNTS.A, 'default_public'],
+      ['B', DEFAULT_PUBLIC_ACCOUNTS.B, 'default_public'],
+      ['C', DEFAULT_PUBLIC_ACCOUNTS.C, 'default_public'],
+    ]
+  );
+
+  const fallbackA = resolveSenderAddress({ account: 'A' }, TEST_CONFIG, []);
+  assert.equal(fallbackA.address, DEFAULT_PUBLIC_ACCOUNTS.A);
+  assert.equal(fallbackA.source, 'default_public');
+
+  const fallbackC = resolveSenderAddress({ account: 'C' }, TEST_CONFIG, []);
+  assert.equal(fallbackC.address, DEFAULT_PUBLIC_ACCOUNTS.C);
+
+  // Configured .env wallet still overrides public fallback
+  const envOverrideA = resolveSenderAddress({ account: 'A' }, TEST_CONFIG, [{ slot: 'A', address: ADDR_A }]);
+  assert.equal(envOverrideA.address, ADDR_A);
+  assert.equal(envOverrideA.source, 'env_wallet');
+
+  // Boolean parsing for --strict=false / --strict false / --no-strict / --strict / --strict=true
+  assert.equal(parseCliArgs(['preflight', '--strict=false']).flags.strict, false);
+  assert.equal(parseCliArgs(['preflight', '--strict', 'false']).flags.strict, false);
+  assert.equal(parseCliArgs(['preflight', '--no-strict']).flags.strict, false);
+  assert.equal(parseCliArgs(['preflight', '--strict']).flags.strict, true);
+  assert.equal(parseCliArgs(['preflight', '--strict=true']).flags.strict, true);
+  assert.equal(parseBooleanFlag('false', true, 'strict'), false);
+  assert.equal(parseBooleanFlag('true', false, 'strict'), true);
+
+  // Boolean flag before positional tx hash does not swallow the positional hash
+  const hash = `0x${'ab'.repeat(32)}`;
+  const parsedWithFlagFirst = parseCliArgs(['parse', '--json', hash]);
+  assert.equal(parsedWithFlagFirst.flags.json, true);
+  assert.equal(parsedWithFlagFirst.positionals[0], hash);
+});
+
+test('PreflightGuard: rejects malformed to, data, value, and payerData before making any RPC calls', async () => {
+  const rpc = createMockRpc();
+  const guard = new BeaconPreflightGuard(rpc, TEST_CONFIG);
+  const baseReq = {
+    sender: ADDR_A,
+    payer: TEST_CONFIG.contracts.challengeSponsor,
+    to: TEST_CONFIG.contracts.referenceApp,
+    data: RUN_1_DATA,
+    value: 0n,
+  };
+
+  // Invalid target address
+  const badTo = await guard.evaluate({ ...baseReq, to: '0xnot-an-address' });
+  assert.equal(badTo.allowed, false);
+  assert.equal(badTo.stage, PREFLIGHT_STAGE.INPUT_AND_ACCOUNT);
+  assert.equal(badTo.reasonCode, PREFLIGHT_REASON.INVALID_TARGET);
+
+  // Invalid calldata (odd-length hex and non-hex)
+  const badDataOdd = await guard.evaluate({ ...baseReq, data: '0x123' });
+  assert.equal(badDataOdd.allowed, false);
+  assert.equal(badDataOdd.reasonCode, PREFLIGHT_REASON.INVALID_DATA);
+
+  const badDataNonHex = await guard.evaluate({ ...baseReq, data: 'hello' });
+  assert.equal(badDataNonHex.allowed, false);
+  assert.equal(badDataNonHex.reasonCode, PREFLIGHT_REASON.INVALID_DATA);
+
+  // Invalid value (negative, non-numeric, float, boolean)
+  for (const invalidVal of [-1n, '-5', 'abc', 1.5, true]) {
+    const badVal = await guard.evaluate({ ...baseReq, value: invalidVal });
+    assert.equal(badVal.allowed, false);
+    assert.equal(badVal.reasonCode, PREFLIGHT_REASON.INVALID_VALUE);
+  }
+
+  // Invalid payerData
+  const badPayerData = await guard.evaluate({ ...baseReq, payerData: '0xzz' });
+  assert.equal(badPayerData.allowed, false);
+  assert.equal(badPayerData.reasonCode, PREFLIGHT_REASON.INVALID_PAYER_DATA);
+
+  // Confirm ZERO RPC calls were issued for any malformed request
+  assert.equal(rpc.calls.length, 0);
+});
+
+test('PoolMonitor: uses pinned block baseFeePerGas for historical snapshots and records reserveBasis', async () => {
+  const historicalBlock = 4000n;
+  const historicalTag = ethers.toQuantity(historicalBlock);
+  const historicalBaseFee = ethers.parseUnits('2', 'gwei');
+  const liveGasPrice = ethers.parseUnits('50', 'gwei'); // Must NOT leak into historical snapshot
+
+  const rpc = createMockRpc({
+    blockNumber: 5000n,
+    gasPriceWei: liveGasPrice,
+    baseFeeWei: liveGasPrice,
+    customHandler: async (method, params) => {
+      if (method === 'eth_getBlockByNumber' && params[0] === historicalTag) {
+        return {
+          number: historicalTag,
+          baseFeePerGas: ethers.toQuantity(historicalBaseFee),
+        };
+      }
+      if (method === 'eth_call') {
+        const [callObj, blockTag] = params;
+        assert.equal(blockTag, historicalTag);
+        const selector = callObj.data.slice(0, 10).toLowerCase();
+        if (selector === challengeIface.getFunction('paused').selector) {
+          return challengeIface.encodeFunctionResult('paused', [false]);
+        }
+        if (selector === challengeIface.getFunction('allowedTarget').selector) {
+          return challengeIface.encodeFunctionResult('allowedTarget', [TEST_CONFIG.contracts.referenceApp]);
+        }
+        if (selector === challengeIface.getFunction('allowedSelector').selector) {
+          return challengeIface.encodeFunctionResult('allowedSelector', ['0xa444f5e9']);
+        }
+        if (selector === challengeIface.getFunction('maxGasLimitPerTx').selector) {
+          return challengeIface.encodeFunctionResult('maxGasLimitPerTx', [300_000n]);
+        }
+        if (selector === challengeIface.getFunction('vaultStatus').selector) {
+          return challengeIface.encodeFunctionResult('vaultStatus', [
+            ethers.parseEther('450'),
+            ethers.parseUnits('20', 'gwei'),
+            0n,
+            0n,
+          ]);
+        }
+        if (selector === challengeIface.getFunction('remainingBudgetWei').selector) {
+          return challengeIface.encodeFunctionResult('remainingBudgetWei', [ethers.parseEther('0.003')]);
+        }
+        if (selector === challengeIface.getFunction('granted').selector) {
+          return challengeIface.encodeFunctionResult('granted', [true]);
+        }
+      }
+      return undefined;
+    },
+  });
+
+  const monitor = new SponsorPoolMonitor(rpc, TEST_CONFIG);
+  const snap = await monitor.snapshot({
+    accounts: [{ slot: 'A', address: ADDR_A }],
+    blockNumber: historicalBlock,
+  });
+
+  // Historical snapshot must NOT call live eth_gasPrice
+  assert.equal(rpc.calls.filter((c) => c.method === 'eth_gasPrice').length, 0);
+  assert.equal(snap.reserveBasis.source, 'pinned_block_base_fee');
+  assert.equal(snap.reserveBasis.gasPriceWei, historicalBaseFee);
+  assert.equal(snap.reserveBasis.blockBaseFeeWei, historicalBaseFee);
+  assert.equal(snap.reservePerCallWei, 150_000n * historicalBaseFee); // 0.0003 PROS
+  assert.equal(snap.accounts[0].callsAffordable, 10n); // 0.003 / 0.0003
+});
+
+test('ReceiptParser: guards malformed logs, gates custom sponsorWillPay trace, and labels same-block caveats', () => {
+  const gasPrice = ethers.parseUnits('1', 'gwei');
+  const reservedWei = ethers.parseEther('0.0015');
+  const validLog = buildQuotaReservedLog({
+    payer: TEST_CONFIG.contracts.challengeSponsor,
+    sender: ADDR_A,
+    nonce: 1n,
+    reservedWei,
+    remainingWei: ethers.parseEther('0.0185'),
+  });
+
+  // 1. Malformed payer logs mixed with a valid QuotaReserved log do not throw
+  const parser = new DiagnosticReceiptParser(null, TEST_CONFIG);
+  const reportMalformed = parser.parseReceipt({
+    tx: {
+      hash: `0x${'44'.repeat(32)}`,
+      type: '0x53',
+      from: ADDR_A,
+      to: TEST_CONFIG.contracts.referenceApp,
+      payer: TEST_CONFIG.contracts.challengeSponsor,
+      gas: ethers.toQuantity(150_000n),
+      maxFeePerGas: ethers.toQuantity(ethers.parseUnits('10', 'gwei')),
+      value: '0x0',
+    },
+    receipt: {
+      transactionHash: `0x${'44'.repeat(32)}`,
+      blockNumber: ethers.toQuantity(3000n),
+      transactionIndex: '0x0',
+      type: '0x53',
+      status: '0x0',
+      from: ADDR_A,
+      to: TEST_CONFIG.contracts.referenceApp,
+      payer: TEST_CONFIG.contracts.challengeSponsor,
+      gasUsed: ethers.toQuantity(34_233n),
+      effectiveGasPrice: ethers.toQuantity(gasPrice),
+      logs: [
+        null,
+        { address: TEST_CONFIG.contracts.challengeSponsor, topics: null, data: '0x' },
+        {
+          address: TEST_CONFIG.contracts.challengeSponsor,
+          topics: [TOPIC_CHALLENGE_QUOTA_RESERVED, '0xdead'],
+          data: '0x1234', // truncated ABI payload
+        },
+        validLog,
+      ],
+    },
+    adjacentSenderBalances: {
+      beforeWei: ethers.parseEther('10'),
+      afterWei: ethers.parseEther('10'),
+    },
+    blockContext: {
+      txCount: 4,
+      otherTxCount: 3,
+      otherSenderTxCount: 1,
+      minerMatchesSender: false,
+    },
+  });
+
+  assert.equal(reportMalformed.quota.reservedWei, reservedWei);
+  assert.equal(reportMalformed.quota.malformedLogs.length, 2);
+  assert.equal(reportMalformed.whoPaid.party, 'PAYER');
+  assert.equal(reportMalformed.whoPaid.senderDeltaScope, 'shared_block_net_delta');
+  assert.equal(reportMalformed.whoPaid.sameBlockOtherTxCount, 3);
+  assert.match(reportMalformed.whoPaid.balanceDeltaCaveat, /3 other transaction\(s\)/);
+  assert.match(reportMalformed.whoPaid.label, /3 other tx\(s\) in same block/);
+
+  // Sole tx in block has no same-block caveat
+  const reportSole = parser.parseReceipt({
+    receipt: {
+      transactionHash: `0x${'45'.repeat(32)}`,
+      blockNumber: ethers.toQuantity(3001n),
+      transactionIndex: '0x0',
+      type: '0x53',
+      status: '0x1',
+      from: ADDR_B,
+      to: TEST_CONFIG.contracts.referenceApp,
+      payer: TEST_CONFIG.contracts.challengeSponsor,
+      gasUsed: ethers.toQuantity(34_266n),
+      effectiveGasPrice: ethers.toQuantity(gasPrice),
+      logs: [],
+    },
+    adjacentSenderBalances: {
+      beforeWei: ethers.parseEther('10'),
+      afterWei: ethers.parseEther('10'),
+    },
+    blockContext: {
+      txCount: 1,
+      otherTxCount: 0,
+      otherSenderTxCount: 0,
+      minerMatchesSender: false,
+    },
+  });
+  assert.equal(reportSole.whoPaid.senderDeltaScope, 'sole_tx_in_block');
+  assert.equal(reportSole.whoPaid.sameBlockOtherTxCount, 0);
+  assert.equal(reportSole.whoPaid.balanceDeltaCaveat, null);
+
+  // 2. Non-standard trace.sponsorWillPay is ignored by default and honored only when explicitly opted in
+  const baseTraceCase = {
+    receipt: {
+      transactionHash: `0x${'55'.repeat(32)}`,
+      blockNumber: ethers.toQuantity(3002n),
+      transactionIndex: '0x0',
+      type: '0x53',
+      status: '0x0',
+      from: ADDR_A,
+      to: TEST_CONFIG.contracts.referenceApp,
+      payer: TEST_CONFIG.contracts.challengeSponsor,
+      gasUsed: ethers.toQuantity(34_233n),
+      effectiveGasPrice: ethers.toQuantity(gasPrice),
+      logs: [],
+    },
+    trace: {
+      sponsorWillPay: {
+        to: TEST_CONFIG.contracts.challengeSponsor,
+        input: `${WILLPAY_SELECTOR}0000`,
+        output: CANONICAL_TRUE_HEX,
+      },
+    },
+  };
+
+  const defaultTraceReport = parser.parseReceipt(baseTraceCase);
+  assert.equal(defaultTraceReport.quota.sponsorApproved, null);
+  assert.equal(defaultTraceReport.failure.category, 'SPONSORED_FAILURE_UNRESOLVED');
+
+  const optInParser = new DiagnosticReceiptParser(null, TEST_CONFIG, { allowCustomSponsorTrace: true });
+  const optInTraceReport = optInParser.parseReceipt(baseTraceCase);
+  assert.equal(optInTraceReport.quota.sponsorApproved, true);
+  assert.equal(optInTraceReport.quota.sponsorDecisionSource, 'custom_sponsor_trace');
+  assert.equal(optInTraceReport.failure.category, 'APPROVED_TARGET_REVERTED');
+});
+
+test('Track 3 GaslessAgentLoop: routes SENDER_NOT_ACTIVATED to NEEDS_ONE_TIME_ACTIVATION', async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const rpc = createMockRpc({ senderNonce: 0n, senderBalanceWei: 0n });
+
+  const res = await runGaslessAgentAction({
+    rpc,
+    config: TEST_CONFIG,
+    agentWallet: wallet,
+    payer: TEST_CONFIG.contracts.challengeSponsor,
+    to: TEST_CONFIG.contracts.referenceApp,
+    data: RUN_1_DATA,
+    broadcast: false,
+  });
+
+  assert.equal(res.stage, 'NEEDS_ONE_TIME_ACTIVATION');
+  assert.equal(res.agent, wallet.address);
 });
