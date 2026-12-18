@@ -1,4 +1,18 @@
 import { ethers } from 'ethers';
+import { redactError } from '../../../lib/env_and_rpc.mjs';
+
+const MIN_TIMEOUT_MS = 100;
+const MAX_TIMEOUT_MS = 300_000;
+const MAX_RETRIES_LIMIT = 10;
+const MAX_DELAY_MS_LIMIT = 60_000;
+
+function validatePositiveInt(value, name, min, max) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < min || num > max) {
+    throw new Error(`Invalid Beacon RPC config: ${name} must be an integer between ${min} and ${max} (got ${value}).`);
+  }
+  return num;
+}
 
 /**
  * Strict allowlist of read-only JSON-RPC methods eligible for transient retry.
@@ -133,10 +147,18 @@ function defaultSleep(ms) {
  * Broadcast/write methods are NEVER retried.
  */
 export function wrapRpcWithRetry(baseRpc, options = {}) {
-  const maxRetries = Math.max(0, Number(options.maxRetries ?? 3));
-  const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 400));
-  const maxDelayMs = Math.max(baseDelayMs, Number(options.maxDelayMs ?? 3000));
-  const maxConcurrent = options.maxConcurrent ?? null;
+  const maxRetries = validatePositiveInt(options.maxRetries ?? 3, 'maxRetries', 0, MAX_RETRIES_LIMIT);
+  const baseDelayMs = validatePositiveInt(options.baseDelayMs ?? 400, 'baseDelayMs', 0, MAX_DELAY_MS_LIMIT);
+  const maxDelayMs = validatePositiveInt(
+    options.maxDelayMs ?? Math.max(baseDelayMs, 3000),
+    'maxDelayMs',
+    baseDelayMs,
+    MAX_DELAY_MS_LIMIT
+  );
+  const maxConcurrent =
+    options.maxConcurrent !== undefined && options.maxConcurrent !== null
+      ? validatePositiveInt(options.maxConcurrent, 'maxConcurrent', 1, 100)
+      : null;
   const sleep = options.sleep ?? defaultSleep;
   const jitter = options.jitter ?? true;
   const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
@@ -166,7 +188,13 @@ export function wrapRpcWithRetry(baseRpc, options = {}) {
           : expDelay;
 
         if (onRetry) {
-          onRetry({ method, attempt: attempt + 1, maxRetries, delayMs, error: err });
+          onRetry({
+            method,
+            attempt: attempt + 1,
+            maxRetries,
+            delayMs,
+            error: redactError(err),
+          });
         }
         if (delayMs > 0) {
           await sleep(delayMs);
@@ -191,26 +219,47 @@ export function wrapRpcWithRetry(baseRpc, options = {}) {
  *   - Never retries eth_sendRawTransaction or any state-mutating RPC call
  */
 export function createBeaconRpc(config, options = {}) {
-  const timeoutMs = Number(
-    options.timeoutMs ?? process.env.BEACON_RPC_TIMEOUT_MS ?? 30_000
+  if (!config?.rpcUrl || typeof config.rpcUrl !== 'string') {
+    throw new Error('Invalid Beacon RPC config: rpcUrl is required.');
+  }
+  const timeoutMs = validatePositiveInt(
+    options.timeoutMs ?? process.env.BEACON_RPC_TIMEOUT_MS ?? 30_000,
+    'timeoutMs',
+    MIN_TIMEOUT_MS,
+    MAX_TIMEOUT_MS
   );
-  const maxRetries = Number(
-    options.maxRetries ?? process.env.BEACON_RPC_MAX_RETRIES ?? 3
+  const maxRetries = validatePositiveInt(
+    options.maxRetries ?? process.env.BEACON_RPC_MAX_RETRIES ?? 3,
+    'maxRetries',
+    0,
+    MAX_RETRIES_LIMIT
   );
-  const baseDelayMs = Number(options.baseDelayMs ?? 400);
-  const maxDelayMs = Number(options.maxDelayMs ?? 3000);
-  const maxConcurrent =
+  const baseDelayMs = validatePositiveInt(options.baseDelayMs ?? 400, 'baseDelayMs', 0, MAX_DELAY_MS_LIMIT);
+  const maxDelayMs = validatePositiveInt(
+    options.maxDelayMs ?? Math.max(baseDelayMs, 3000),
+    'maxDelayMs',
+    baseDelayMs,
+    MAX_DELAY_MS_LIMIT
+  );
+  const maxConcurrent = validatePositiveInt(
     options.maxConcurrent !== undefined
       ? options.maxConcurrent
       : config.isDefaultPublicRpc
         ? 4
-        : 12;
+        : 12,
+    'maxConcurrent',
+    1,
+    100
+  );
 
   const req = new ethers.FetchRequest(config.rpcUrl);
   req.timeout = timeoutMs;
   req.setHeader('User-Agent', 'Pharos-Beacon-Track2/1.0');
 
-  const chainId = config.network.chainId;
+  const chainId = Number(config.network?.chainId);
+  if (!Number.isSafeInteger(chainId) || chainId <= 0) {
+    throw new Error(`Invalid Beacon RPC config: network.chainId must be a positive safe integer (got ${config.network?.chainId}).`);
+  }
   const provider = new ethers.JsonRpcProvider(req, chainId, {
     staticNetwork: ethers.Network.from(chainId),
     batchMaxCount: 1,
@@ -232,7 +281,9 @@ export function createBeaconRpc(config, options = {}) {
         .send('eth_chainId', [])
         .then((actual) => {
           if (BigInt(actual) !== BigInt(chainId)) {
-            throw new Error(`RPC chain ID (${BigInt(actual)}) does not match Atlantic (${chainId}).`);
+            const err = new Error(`RPC chain ID (${BigInt(actual)}) does not match configured chain ID (${chainId}).`);
+            err.code = 'NETWORK_CHAIN_ID_MISMATCH';
+            throw err;
           }
           return actual;
         })
