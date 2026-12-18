@@ -4,7 +4,6 @@
 On Pharos Atlantic (`0x53`), if `ISponsor.willPay` (`0x1e0cf379`) approves a sponsored call and the target contract later reverts, the sponsor's upfront `QuotaReserved` is **still permanently deducted** and the payer still pays gas—up to **43.8×** the settled gas fee in live Atlantic runs (`0.0015 PROS` burned vs. `0.000034233 PROS` settled). **Beacon** simulates both sponsor policy and target execution before signing to block revert burns, then provides forensic receipt attribution and block-pinned pool diffs on-chain.
 
 > **Track 2 Submission · Pharos Atlantic Testnet (Chain ID `688689`)**  
-> **Live demo (paste a wallet, read-only):** https://beacon0x53.vercel.app  
 > **Full on-chain proofs & attribution write-up:** [`SUBMISSION_PROOF.md`](./SUBMISSION_PROOF.md) · **Modules & CLI reference:** [`tracks/02-preflight-guard/README.md`](./tracks/02-preflight-guard/README.md) · **Raw challenge evidence:** [`evidence/`](./evidence/)
 
 ---
